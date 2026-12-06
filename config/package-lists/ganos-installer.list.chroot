@@ -11,11 +11,14 @@ grub-common
 grub2-common
 grub-pc-bin
 grub-efi-amd64-bin
+grub-efi-ia32-bin
 grub-efi-amd64-signed
 shim-signed
 efibootmgr
 os-prober
 grub-theme-breeze
+mtools
+xorriso
 
 # Live Installer: Calamares + Disk/LUKS/LVM provisioning support
 calamares

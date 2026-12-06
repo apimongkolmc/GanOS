@@ -28,11 +28,11 @@ lb config noauto \
     --backports false \
     --binary-images iso-hybrid \
     --bootloaders "grub-pc grub-efi" \
-    --uefi-secure-boot enable \
+    --uefi-secure-boot auto \
     --debootstrap-options "--include=ca-certificates" \
     --chroot-squashfs-compression-type zstd \
     --apt-recommends true \
-    --apt-indices false \
+    --apt-indices true \
     --firmware-chroot true \
     --firmware-binary true \
     --iso-application "GanOS 27 Obsidian Live" \
