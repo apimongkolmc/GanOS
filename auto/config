@@ -32,7 +32,7 @@ lb config noauto \
     --debootstrap-options "--include=ca-certificates" \
     --chroot-squashfs-compression-type zstd \
     --apt-recommends true \
-    --apt-indices true \
+    --apt-indices false \
     --firmware-chroot true \
     --firmware-binary true \
     --iso-application "GanOS 27 Obsidian Live" \

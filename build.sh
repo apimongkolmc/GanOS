@@ -12,7 +12,8 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "${REPO_ROOT}"
 
 GANOS_VERSION="${GANOS_VERSION:-27-obsidian}"
-ARCH="${ARCH:-amd64}"
+ARCH="${ARCH:-x86_64}"
+ISO_BASENAME="${ISO_BASENAME:-ganos-${GANOS_VERSION}-${ARCH}.iso}"
 OUT_DIR="${OUT_DIR:-${REPO_ROOT}/dist}"
 USE_DOCKER=0
 
@@ -50,6 +51,7 @@ if [[ "${USE_DOCKER}" == "1" ]]; then
         -e IN_GANOS_ISO_CONTAINER=1 \
         -e GANOS_VERSION="${GANOS_VERSION}" \
         -e ARCH="${ARCH}" \
+        -e ISO_BASENAME="${ISO_BASENAME}" \
         -v "${REPO_ROOT}:/workspace" \
         -w /workspace \
         ganos-iso-builder \
@@ -82,7 +84,7 @@ if [[ -z "${ISO_CANDIDATE}" || ! -f "${ISO_CANDIDATE}" ]]; then
 fi
 
 mkdir -p "${OUT_DIR}"
-FINAL_ISO="${OUT_DIR}/ganos-${GANOS_VERSION}-${ARCH}.iso"
+FINAL_ISO="${OUT_DIR}/${ISO_BASENAME}"
 mv -f "${ISO_CANDIDATE}" "${FINAL_ISO}"
 (
     cd "${OUT_DIR}"
