@@ -90,28 +90,35 @@ XDG_CONFIG_HOME="${TMP_HOME}" python3 "${GTERM}" config --user bettertmnal false
 [[ "$(XDG_CONFIG_HOME="${TMP_HOME}" python3 "${GTERM}" get bettertmnal)" == "false" ]] || fail "bettertmnal false"
 
 # Preview renders cleanly with Pokémon UI ON and OFF
-XDG_CONFIG_HOME="${TMP_HOME}" python3 "${REPO_ROOT}/config/includes.chroot/usr/libexec/ganos-term-welcome" --preview --pokemon Gengar | grep -q "Gengar" || fail "Pokemon UI render"
+OUT_PK="$(XDG_CONFIG_HOME="${TMP_HOME}" python3 "${REPO_ROOT}/config/includes.chroot/usr/libexec/ganos-term-welcome" --preview --pokemon Gengar)"
+grep -q "Gengar" <<<"${OUT_PK}" || fail "Pokemon UI render"
 XDG_CONFIG_HOME="${TMP_HOME}" python3 "${GTERM}" config --user pokemonui false >/dev/null
-XDG_CONFIG_HOME="${TMP_HOME}" python3 "${REPO_ROOT}/config/includes.chroot/usr/libexec/ganos-term-welcome" --preview | grep -q "Welcome to GanOS 27.0.0 Obsidian" || fail "Non-Pokemon banner render"
+OUT_NOPK="$(XDG_CONFIG_HOME="${TMP_HOME}" python3 "${REPO_ROOT}/config/includes.chroot/usr/libexec/ganos-term-welcome" --preview)"
+grep -q "Welcome to GanOS 27.0.0 Obsidian" <<<"${OUT_NOPK}" || fail "Non-Pokemon banner render"
 ok "gterm user overrides, independent pokemonui/bettertmnal flags, and welcome render verified"
 
 echo ""
 echo "=== 4. Gan-Cinst (Server Edition Installer) Validation ==="
 GANCINST="${REPO_ROOT}/editions/server/includes.chroot/usr/sbin/gan-cinst"
-python3 "${GANCINST}" --list-components | grep -q "adguard-home" || fail "gan-cinst list components"
+OUT_LIST="$(python3 "${GANCINST}" --list-components)"
+grep -q "adguard-home" <<<"${OUT_LIST}" || fail "gan-cinst list components"
 # Test pure headless dry-run (NO optional components)
-python3 "${GANCINST}" --dry-run --yes --disk /dev/vda --hostname ganos-srv01 --username mcrganman | grep -q "Pure Headless Server" || fail "gan-cinst headless dry-run"
+OUT_HEADLESS="$(python3 "${GANCINST}" --dry-run --yes --disk /dev/vda --hostname ganos-srv01 --username mcrganman)"
+grep -q "Pure Headless Server" <<<"${OUT_HEADLESS}" || fail "gan-cinst headless dry-run"
 # Test dependency auto-resolution (react -> nodejs + vite + react) + all optional roles dry-run
-python3 "${GANCINST}" --dry-run --yes --disk /dev/vda --hostname ganos-srv02 --username mcrganman \
-    --components samba,filezilla-server,xfce,freeradius,ollama,react,adguard-home | grep -q "nodejs, vite, react" || fail "gan-cinst dependency resolution"
+OUT_DEPS="$(python3 "${GANCINST}" --dry-run --yes --disk /dev/vda --hostname ganos-srv02 --username mcrganman \
+    --components samba,filezilla-server,xfce,freeradius,ollama,react,adguard-home)"
+grep -q "nodejs, vite, react" <<<"${OUT_DEPS}" || fail "gan-cinst dependency resolution"
 ok "Gan-Cinst headless default, validation, dependency resolution & all 9 optional roles verified"
 
 echo ""
 echo "=== 5. GanOS Wallpaper & Animation Toggle Validation ==="
 WPCTL="${REPO_ROOT}/editions/user/includes.chroot/usr/bin/ganos-wallpaper"
 XDG_CONFIG_HOME="${TMP_HOME}" python3 "${WPCTL}" set GanOS-Obsidian-Branded-Animated >/dev/null
-XDG_CONFIG_HOME="${TMP_HOME}" python3 "${WPCTL}" animations off | grep -q "static-fallback.png" || fail "wallpaper static fallback"
-XDG_CONFIG_HOME="${TMP_HOME}" python3 "${WPCTL}" animations on | grep -q "1280x720.gif" || fail "wallpaper animated restore"
+OUT_WPOFF="$(XDG_CONFIG_HOME="${TMP_HOME}" python3 "${WPCTL}" animations off)"
+grep -q "static-fallback.png" <<<"${OUT_WPOFF}" || fail "wallpaper static fallback"
+OUT_WPON="$(XDG_CONFIG_HOME="${TMP_HOME}" python3 "${WPCTL}" animations on)"
+grep -q "1280x720.gif" <<<"${OUT_WPON}" || fail "wallpaper animated restore"
 ok "ganos-wallpaper static fallback & animation toggle verified"
 
 echo ""

@@ -143,7 +143,7 @@ COMPONENT_MAP = {c.id: c for c in OPTIONAL_COMPONENTS}
 
 class UI:
     def __init__(self) -> None:
-        self.console = Console() if HAS_RICH else None
+        self.console = Console() if (HAS_RICH and sys.stdout.isatty()) else None
 
     def banner(self) -> None:
         if self.console:
