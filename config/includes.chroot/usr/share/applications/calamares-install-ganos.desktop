@@ -1,12 +1,12 @@
 [Desktop Entry]
 Type=Application
 Version=1.0
-Name=Install GanOS
+Name=Install GanOS 27 Obsidian
 GenericName=System Installer
-Keywords=ganos;calamares;system;installer;
+Keywords=ganos;obsidian;calamares;system;installer;
 TryExec=calamares
 Exec=calamares-install-ganos
-Comment=Install GanOS permanently to your computer
+Comment=Install GanOS 27 Obsidian permanently to your computer
 Icon=ganos-logo
 Terminal=false
 StartupNotify=true

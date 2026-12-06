@@ -11,7 +11,7 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "${REPO_ROOT}"
 
-GANOS_VERSION="${GANOS_VERSION:-1.0}"
+GANOS_VERSION="${GANOS_VERSION:-27-obsidian}"
 ARCH="${ARCH:-amd64}"
 OUT_DIR="${OUT_DIR:-${REPO_ROOT}/dist}"
 USE_DOCKER=0
@@ -75,7 +75,7 @@ lb clean
 lb config
 lb build
 
-ISO_CANDIDATE="$(ls -1 ganos-live-*.hybrid.iso live-image-*.hybrid.iso *.iso 2>/dev/null | head -n 1 || true)"
+ISO_CANDIDATE="$(ls -1 ganos-27-obsidian-*.hybrid.iso ganos-live-*.hybrid.iso live-image-*.hybrid.iso *.iso 2>/dev/null | head -n 1 || true)"
 if [[ -z "${ISO_CANDIDATE}" || ! -f "${ISO_CANDIDATE}" ]]; then
     echo "[GanOS] Error: ISO build finished without producing an .iso artifact." >&2
     exit 1

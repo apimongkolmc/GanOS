@@ -11,7 +11,7 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
 PLASMA_SETUP_TAG="${PLASMA_SETUP_TAG:-v6.7.4}"
 PLASMA_SETUP_VER="${PLASMA_SETUP_TAG#v}"
-PKG_REVISION="${PKG_REVISION:-1ganos1}"
+PKG_REVISION="${PKG_REVISION:-27ganos1}"
 OUT_DIR="${OUT_DIR:-${REPO_ROOT}/config/packages.chroot}"
 USE_DOCKER=0
 
@@ -75,7 +75,18 @@ echo "[GanOS] Cloning upstream KDE Plasma Setup (${PLASMA_SETUP_TAG})..."
 git clone --depth 1 --branch "${PLASMA_SETUP_TAG}" \
     https://invent.kde.org/plasma/plasma-setup.git "${WORKDIR}/src"
 
-echo "[GanOS] Configuring and compiling KDE Plasma Setup..."
+echo "[GanOS] Integrating GanOS 27 Obsidian App Catalogue OOBE module (org.kde.plasmasetup.ganosapps)..."
+cp -a "${REPO_ROOT}/plasma-setup-modules/ganosapps" "${WORKDIR}/src/modules/ganosapps"
+cp -a "${REPO_ROOT}/plasma-setup-modules/ganosappsutil" "${WORKDIR}/src/modules/ganosappsutil"
+cat >> "${WORKDIR}/src/modules/CMakeLists.txt" <<'EOF'
+
+# GanOS 27 Obsidian — Post-Install Optional App Catalogue OOBE Module
+add_subdirectory(ganosapps)
+kpackage_install_package(ganosapps org.kde.plasmasetup.ganosapps packages plasma)
+add_subdirectory(ganosappsutil)
+EOF
+
+echo "[GanOS] Configuring and compiling KDE Plasma Setup + GanOS App Catalogue..."
 cmake -B "${WORKDIR}/build" -S "${WORKDIR}/src" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_INSTALL_PREFIX=/usr \
@@ -93,6 +104,8 @@ DESTDIR="${STAGE}" cmake --install "${WORKDIR}/build"
 # and strip build-only static archive artifacts.
 rm -f "${STAGE}/etc/xdg/plasmasetuprc" "${STAGE}"/usr/lib/*/libcomponentspluginplugin.a
 rmdir --ignore-fail-on-non-empty -p "${STAGE}/etc/xdg" 2>/dev/null || true
+
+rm -f "${OUT_DIR}"/plasma-setup_*.deb
 
 ARCH="$(dpkg --print-architecture)"
 mkdir -p "${STAGE}/DEBIAN"

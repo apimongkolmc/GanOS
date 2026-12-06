@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * GanOS Calamares Installation Slideshow (QtQuick / QML, API v2)
+ * GanOS 27 Obsidian — Calamares Installation Slideshow (QtQuick / QML, API v2)
  */
 import QtQuick 2.15
 import calamares.slideshow 1.0
@@ -23,7 +23,7 @@ Presentation
     Slide {
         Rectangle {
             anchors.fill: parent
-            color: "#232629"
+            color: "#14181d"
 
             Column {
                 anchors.centerIn: parent
@@ -31,7 +31,7 @@ Presentation
                 width: parent.width * 0.8
 
                 Text {
-                    text: "Welcome to GanOS"
+                    text: "GanOS 27 Obsidian"
                     color: "#fcfcfc"
                     font.pixelSize: 28
                     font.bold: true
@@ -40,7 +40,7 @@ Presentation
                 }
 
                 Text {
-                    text: "Built on Debian with KDE Plasma, KDE Breeze styling, and zero bloat.\nOnce installation finishes, GanOS reboots into KDE Plasma Setup so you can personalize your account on first boot."
+                    text: "Powered by Debian and KDE Plasma 6.7.\nWhen installation completes, GanOS boots into KDE Plasma Setup where you will create your user account and choose any optional Creative, Developer, or Media apps."
                     color: "#bdc3c7"
                     font.pixelSize: 15
                     wrapMode: Text.WordWrap
@@ -54,7 +54,7 @@ Presentation
     Slide {
         Rectangle {
             anchors.fill: parent
-            color: "#232629"
+            color: "#14181d"
 
             Column {
                 anchors.centerIn: parent
@@ -62,7 +62,7 @@ Presentation
                 width: parent.width * 0.8
 
                 Text {
-                    text: "Ready for Everyday Work & Media"
+                    text: "Ready Out of the Box"
                     color: "#3daee9"
                     font.pixelSize: 26
                     font.bold: true
@@ -71,7 +71,7 @@ Presentation
                 }
 
                 Text {
-                    text: "Ships out of the box with mainline Mozilla Firefox, VLC Media Player, Dolphin, Konsole, Kate, Okular, Gwenview, Spectacle, and KDE Discover with Flatpak support."
+                    text: "Preinstalled with Firefox, LibreOffice, VLC Media Player, Flatpak, Timeshift system snapshots, fastfetch, KDE Connect, and Essential KDE Plasma apps."
                     color: "#eff0f1"
                     font.pixelSize: 15
                     wrapMode: Text.WordWrap
@@ -85,7 +85,7 @@ Presentation
     Slide {
         Rectangle {
             anchors.fill: parent
-            color: "#232629"
+            color: "#14181d"
 
             Column {
                 anchors.centerIn: parent
@@ -93,7 +93,7 @@ Presentation
                 width: parent.width * 0.8
 
                 Text {
-                    text: "100% Free & Open Source"
+                    text: "Free & Open Source (GNU GPLv3)"
                     color: "#fcfcfc"
                     font.pixelSize: 26
                     font.bold: true
@@ -102,7 +102,7 @@ Presentation
                 }
 
                 Text {
-                    text: "GanOS is licensed under the GNU General Public License v3.0 (GPL-3.0-or-later).\nInspect, customize, remix, and share freely."
+                    text: "GanOS 27 Obsidian is licensed under the GNU General Public License v3.0.\nInspect, customize, remix, and share freely."
                     color: "#bdc3c7"
                     font.pixelSize: 15
                     wrapMode: Text.WordWrap

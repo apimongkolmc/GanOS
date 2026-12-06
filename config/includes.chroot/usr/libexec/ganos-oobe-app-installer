@@ -1,0 +1,423 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# GanOS 27 Obsidian — OOBE Optional Application Installer
+# Invoked by the KDE Plasma 6.7 Setup (`org.kde.plasmasetup.ganosapps`) wizard
+# via `pkexec /usr/libexec/ganos-oobe-app-installer <spec>...`
+#
+# Supported app specs:
+#   Optional Applications : gimp | audacity | kdenlive | thunderbird
+#   Developer Applications: antigravity:gui | antigravity:cli | antigravity:both
+#                           copilot:cli | copilot:gh | copilot:vscode
+#                           vscode
+#   Other Applications    : discord | vesktop | spotify
+
+set -euo pipefail
+
+export DEBIAN_FRONTEND=noninteractive
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+
+DRY_RUN=0
+SPECS=()
+
+for arg in "$@"; do
+    case "${arg}" in
+        --dry-run)
+            DRY_RUN=1
+            ;;
+        *)
+            SPECS+=("${arg}")
+            ;;
+    esac
+done
+
+if [[ "${#SPECS[@]}" -eq 0 ]]; then
+    echo "[PROGRESS] 1/1 No optional applications selected."
+    exit 0
+fi
+
+cpu_has_sse41() {
+    if [[ "${GANOS_TEST_SSE41:-}" == "1" ]]; then
+        return 0
+    elif [[ "${GANOS_TEST_SSE41:-}" == "0" ]]; then
+        return 1
+    fi
+    grep -qw "sse4_1" /proc/cpuinfo 2>/dev/null
+}
+
+APT_UPDATED=0
+ensure_apt_updated() {
+    if [[ "${DRY_RUN}" == "1" ]]; then
+        echo "[DRY-RUN] apt-get update"
+        return 0
+    fi
+    if [[ "${APT_UPDATED}" == "0" ]]; then
+        apt-get update -qq
+        APT_UPDATED=1
+    fi
+}
+
+ensure_flathub() {
+    if [[ "${DRY_RUN}" == "1" ]]; then
+        echo "[DRY-RUN] flatpak remote-add --if-not-exists --system flathub"
+        return 0
+    fi
+    flatpak remote-add --if-not-exists --system flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+}
+
+install_apt_pkg() {
+    local pkg="$1"
+    ensure_apt_updated
+    if [[ "${DRY_RUN}" == "1" ]]; then
+        echo "[DRY-RUN] apt-get install -y ${pkg}"
+        return 0
+    fi
+    apt-get install -y --no-install-recommends "${pkg}"
+}
+
+VSCODE_INSTALLED=0
+install_vscode_deb() {
+    if [[ "${VSCODE_INSTALLED}" == "1" ]]; then
+        return 0
+    fi
+    if [[ "${DRY_RUN}" == "1" ]]; then
+        echo "[DRY-RUN] Install Visual Studio Code Official Microsoft DEB"
+        VSCODE_INSTALLED=1
+        return 0
+    fi
+
+    mkdir -p /etc/apt/keyrings
+    if curl -fsSL https://packages.microsoft.com/keys/microsoft.asc | gpg --dearmor --yes -o /etc/apt/keyrings/microsoft-archive-keyring.gpg; then
+        chmod 0644 /etc/apt/keyrings/microsoft-archive-keyring.gpg
+        cat > /etc/apt/sources.list.d/vscode.list <<'EOF'
+deb [arch=amd64,arm64 signed-by=/etc/apt/keyrings/microsoft-archive-keyring.gpg] https://packages.microsoft.com/repos/code stable main
+EOF
+        apt-get update -qq
+        APT_UPDATED=1
+        if apt-get install -y code; then
+            VSCODE_INSTALLED=1
+            return 0
+        fi
+    fi
+
+    # Direct official .deb fallback
+    local tmp_deb
+    tmp_deb="$(mktemp /tmp/vscode-XXXXXX.deb)"
+    curl -fsSL "https://code.visualstudio.com/sha/download?build=stable&os=linux-deb-x64" -o "${tmp_deb}"
+    apt-get install -y "${tmp_deb}"
+    rm -f "${tmp_deb}"
+    VSCODE_INSTALLED=1
+}
+
+install_antigravity_gui() {
+    if [[ "${DRY_RUN}" == "1" ]]; then
+        echo "[DRY-RUN] Install Google Antigravity GUI (Desktop + IDE)"
+        return 0
+    fi
+
+    local arch platform top_desktop
+    arch="$(uname -m)"
+    case "${arch}" in
+        x86_64|amd64)
+            platform="linux-x64"
+            top_desktop="Antigravity-x64"
+            ;;
+        aarch64|arm64)
+            platform="linux-arm"
+            top_desktop="Antigravity-arm64"
+            ;;
+        *)
+            echo "Unsupported architecture for Antigravity GUI: ${arch}" >&2
+            return 1
+            ;;
+    esac
+
+    local tmpdir
+    tmpdir="$(mktemp -d /var/tmp/ganos-antigravity.XXXXXX)"
+    trap 'rm -rf "${tmpdir}"' RETURN
+
+    curl -fsSL --retry 3 "https://antigravity.google/download" -o "${tmpdir}/download.html"
+
+    # Extract official Antigravity Desktop & IDE tarball URLs from download page
+    python3 - "${tmpdir}/download.html" "${platform}" "${tmpdir}/urls.env" <<'PY'
+import re, sys
+from pathlib import Path
+
+html = Path(sys.argv[1]).read_text(errors="replace")
+plat = re.escape(sys.argv[2])
+out = Path(sys.argv[3])
+
+m_hub = re.search(
+    r"https://storage\.googleapis\.com/antigravity-public/antigravity-hub/[0-9]+\.[0-9]+\.[0-9]+-[0-9]+/"
+    + plat + r"/Antigravity\.tar\.gz",
+    html,
+)
+m_ide = re.search(
+    r"https://edgedl\.me\.gvt1\.com/edgedl/release2/[^\"'\s<>]+/"
+    + plat + r"/Antigravity%20IDE\.tar\.gz",
+    html,
+)
+
+lines = []
+if m_hub:
+    lines.append(f"HUB_URL='{m_hub.group(0)}'")
+if m_ide:
+    lines.append(f"IDE_URL='{m_ide.group(0)}'")
+if not lines:
+    raise SystemExit("Could not locate official Antigravity GUI tarball URLs on download page.")
+out.write_text("\n".join(lines) + "\n")
+PY
+
+    # shellcheck disable=SC1090
+    source "${tmpdir}/urls.env"
+
+    if [[ -n "${HUB_URL:-}" ]]; then
+        curl -fsSL --retry 3 "${HUB_URL}" -o "${tmpdir}/Antigravity.tar.gz"
+        rm -rf /opt/antigravity
+        mkdir -p /opt/antigravity
+        tar --no-same-owner -xzf "${tmpdir}/Antigravity.tar.gz" -C /opt/antigravity
+        chmod -R a+rX "/opt/antigravity/${top_desktop}"
+        if [[ -f "/opt/antigravity/${top_desktop}/chrome-sandbox" ]]; then
+            chown root:root "/opt/antigravity/${top_desktop}/chrome-sandbox"
+            chmod 4755 "/opt/antigravity/${top_desktop}/chrome-sandbox"
+        fi
+        ln -sfn "/opt/antigravity/${top_desktop}/antigravity" /usr/local/bin/antigravity
+        cat > /usr/share/applications/antigravity.desktop <<'EOF'
+[Desktop Entry]
+Name=Antigravity
+Comment=Google Antigravity Agent Platform
+Exec=/usr/local/bin/antigravity %U
+Icon=ganos-logo
+Terminal=false
+Type=Application
+Categories=Development;IDE;
+StartupNotify=true
+StartupWMClass=Antigravity
+EOF
+    fi
+
+    if [[ -n "${IDE_URL:-}" ]]; then
+        curl -fsSL --retry 3 "${IDE_URL}" -o "${tmpdir}/Antigravity-IDE.tar.gz"
+        mkdir -p "${tmpdir}/ide_extract"
+        tar --no-same-owner -xzf "${tmpdir}/Antigravity-IDE.tar.gz" -C "${tmpdir}/ide_extract"
+        rm -rf /opt/antigravity-ide
+        mkdir -p /opt/antigravity-ide/Antigravity-IDE
+        cp -a "${tmpdir}/ide_extract/Antigravity IDE/." /opt/antigravity-ide/Antigravity-IDE/
+        chmod -R a+rX /opt/antigravity-ide/Antigravity-IDE
+        if [[ -f /opt/antigravity-ide/Antigravity-IDE/chrome-sandbox ]]; then
+            chown root:root /opt/antigravity-ide/Antigravity-IDE/chrome-sandbox
+            chmod 4755 /opt/antigravity-ide/Antigravity-IDE/chrome-sandbox
+        fi
+        if [[ -f /opt/antigravity-ide/Antigravity-IDE/resources/app/resources/linux/code.png ]]; then
+            mkdir -p /usr/share/icons/hicolor/512x512/apps
+            install -m 0644 /opt/antigravity-ide/Antigravity-IDE/resources/app/resources/linux/code.png \
+                /usr/share/icons/hicolor/512x512/apps/antigravity-ide.png
+        fi
+        ln -sfn /opt/antigravity-ide/Antigravity-IDE/antigravity-ide /usr/local/bin/antigravity-ide
+        cat > /usr/share/applications/antigravity-ide.desktop <<'EOF'
+[Desktop Entry]
+Name=Antigravity IDE
+Comment=Google Antigravity IDE
+Exec=/usr/local/bin/antigravity-ide %U
+Icon=antigravity-ide
+Terminal=false
+Type=Application
+Categories=Development;IDE;
+StartupNotify=true
+StartupWMClass=antigravity-ide
+EOF
+    fi
+
+    update-desktop-database /usr/share/applications >/dev/null 2>&1 || true
+}
+
+install_antigravity_cli() {
+    if [[ "${DRY_RUN}" == "1" ]]; then
+        echo "[DRY-RUN] Install Google Antigravity CLI (agy -> /usr/local/bin)"
+        return 0
+    fi
+    local installer
+    installer="$(mktemp /tmp/antigravity-cli-XXXXXX.sh)"
+    curl -fsSL --retry 3 "https://antigravity.google/cli/install.sh" -o "${installer}"
+    mkdir -p /usr/local/bin
+    HOME=/root bash "${installer}" --dir /usr/local/bin
+    chmod 0755 /usr/local/bin/agy 2>/dev/null || true
+    rm -f "${installer}"
+}
+
+install_copilot_cli() {
+    if [[ "${DRY_RUN}" == "1" ]]; then
+        echo "[DRY-RUN] Install GitHub Copilot CLI (/usr/local/bin/copilot)"
+        return 0
+    fi
+    local installer
+    installer="$(mktemp /tmp/copilot-cli-XXXXXX.sh)"
+    curl -fsSL --retry 3 "https://gh.io/copilot-install" -o "${installer}"
+    PREFIX=/usr/local bash "${installer}"
+    rm -f "${installer}"
+}
+
+install_gh_cli() {
+    if [[ "${DRY_RUN}" == "1" ]]; then
+        echo "[DRY-RUN] Install GitHub CLI (gh) + GitHub Copilot CLI"
+        return 0
+    fi
+    mkdir -p -m 0755 /etc/apt/keyrings
+    curl -fsSL "https://cli.github.com/packages/githubcli-archive-keyring.gpg" \
+        -o /etc/apt/keyrings/githubcli-archive-keyring.gpg
+    chmod go+r /etc/apt/keyrings/githubcli-archive-keyring.gpg
+    cat > /etc/apt/sources.list.d/github-cli.list <<EOF
+deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main
+EOF
+    apt-get update -qq
+    APT_UPDATED=1
+    apt-get install -y gh
+    install_copilot_cli
+}
+
+stage_vscode_copilot_extension() {
+    install_vscode_deb
+    if [[ "${DRY_RUN}" == "1" ]]; then
+        echo "[DRY-RUN] Stage first-login VS Code GitHub Copilot extension installer"
+        return 0
+    fi
+    mkdir -p /etc/skel/.config/autostart
+    cat > /etc/skel/.config/autostart/ganos-copilot-vscode-ext.desktop <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=GanOS GitHub Copilot VS Code Extension Setup
+Exec=/usr/libexec/ganos-install-vscode-copilot-ext
+NoDisplay=true
+X-KDE-autostart-phase=2
+EOF
+}
+
+install_discord() {
+    if ! cpu_has_sse41; then
+        echo "CPU lacks SSE4.1; installing Vesktop instead of official Discord..."
+        install_vesktop
+        return 0
+    fi
+    if [[ "${DRY_RUN}" == "1" ]]; then
+        echo "[DRY-RUN] Install Discord (SSE4.1 verified)"
+        return 0
+    fi
+    local tmp_deb
+    tmp_deb="$(mktemp /tmp/discord-XXXXXX.deb)"
+    if curl -fsSL -L "https://discord.com/api/download?platform=linux&format=deb" -o "${tmp_deb}"; then
+        ensure_apt_updated
+        if apt-get install -y "${tmp_deb}"; then
+            rm -f "${tmp_deb}"
+            return 0
+        fi
+    fi
+    rm -f "${tmp_deb}"
+    ensure_flathub
+    flatpak install -y --noninteractive --system flathub com.discordapp.Discord
+}
+
+install_vesktop() {
+    if [[ "${DRY_RUN}" == "1" ]]; then
+        echo "[DRY-RUN] Install Vesktop (dev.vencord.Vesktop)"
+        return 0
+    fi
+    ensure_flathub
+    flatpak install -y --noninteractive --system flathub dev.vencord.Vesktop
+}
+
+install_spotify() {
+    if ! cpu_has_sse41; then
+        echo "Error: Spotify requires a CPU with SSE4.1 instruction support." >&2
+        return 1
+    fi
+    if [[ "${DRY_RUN}" == "1" ]]; then
+        echo "[DRY-RUN] Install Spotify (SSE4.1 verified)"
+        return 0
+    fi
+    mkdir -p /etc/apt/keyrings
+    if curl -fsSL "https://download.spotify.com/debian/pubkey_C85668DF69375001.gpg" \
+        | gpg --dearmor --yes -o /etc/apt/keyrings/spotify.gpg; then
+        chmod 0644 /etc/apt/keyrings/spotify.gpg
+        echo "deb [signed-by=/etc/apt/keyrings/spotify.gpg] http://repository.spotify.com stable non-free" \
+            > /etc/apt/sources.list.d/spotify.list
+        apt-get update -qq
+        APT_UPDATED=1
+        if apt-get install -y spotify-client; then
+            return 0
+        fi
+    fi
+    ensure_flathub
+    flatpak install -y --noninteractive --system flathub com.spotify.Client
+}
+
+TOTAL="${#SPECS[@]}"
+STEP=0
+
+for spec in "${SPECS[@]}"; do
+    STEP=$((STEP + 1))
+    case "${spec}" in
+        gimp)
+            echo "[PROGRESS] ${STEP}/${TOTAL} Installing GIMP (Image editing)..."
+            install_apt_pkg gimp
+            ;;
+        audacity)
+            echo "[PROGRESS] ${STEP}/${TOTAL} Installing Audacity (Audio editing)..."
+            install_apt_pkg audacity
+            ;;
+        kdenlive)
+            echo "[PROGRESS] ${STEP}/${TOTAL} Installing Kdenlive (Video editing)..."
+            install_apt_pkg kdenlive
+            ;;
+        thunderbird)
+            echo "[PROGRESS] ${STEP}/${TOTAL} Installing Thunderbird (Email client)..."
+            install_apt_pkg thunderbird
+            ;;
+        antigravity:gui)
+            echo "[PROGRESS] ${STEP}/${TOTAL} Installing Antigravity (GUI — Desktop + IDE)..."
+            install_antigravity_gui
+            ;;
+        antigravity:cli)
+            echo "[PROGRESS] ${STEP}/${TOTAL} Installing Antigravity CLI (agy)..."
+            install_antigravity_cli
+            ;;
+        antigravity:both)
+            echo "[PROGRESS] ${STEP}/${TOTAL} Installing Antigravity (GUI + CLI)..."
+            install_antigravity_gui
+            install_antigravity_cli
+            ;;
+        copilot:cli)
+            echo "[PROGRESS] ${STEP}/${TOTAL} Installing GitHub Copilot CLI..."
+            install_copilot_cli
+            ;;
+        copilot:gh)
+            echo "[PROGRESS] ${STEP}/${TOTAL} Installing GitHub CLI + Copilot (gh copilot)..."
+            install_gh_cli
+            ;;
+        copilot:vscode)
+            echo "[PROGRESS] ${STEP}/${TOTAL} Configuring Visual Studio Code + GitHub Copilot extension..."
+            stage_vscode_copilot_extension
+            ;;
+        vscode)
+            echo "[PROGRESS] ${STEP}/${TOTAL} Installing Visual Studio Code (Official DEB package)..."
+            install_vscode_deb
+            ;;
+        discord)
+            echo "[PROGRESS] ${STEP}/${TOTAL} Installing Discord..."
+            install_discord
+            ;;
+        vesktop)
+            echo "[PROGRESS] ${STEP}/${TOTAL} Installing Vesktop..."
+            install_vesktop
+            ;;
+        spotify)
+            echo "[PROGRESS] ${STEP}/${TOTAL} Installing Spotify..."
+            install_spotify
+            ;;
+        *)
+            echo "Unknown application specification: ${spec}" >&2
+            exit 2
+            ;;
+    esac
+done
+
+echo "[PROGRESS] ${TOTAL}/${TOTAL} All selected GanOS 27 Obsidian applications installed successfully."

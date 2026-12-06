@@ -35,10 +35,10 @@ lb config noauto \
     --apt-indices true \
     --firmware-chroot true \
     --firmware-binary true \
-    --iso-application "GanOS Live" \
+    --iso-application "GanOS 27 Obsidian Live" \
     --iso-preparer "GanOS Build System (live-build)" \
     --iso-publisher "GanOS Project" \
-    --iso-volume "GANOS_LIVE" \
-    --image-name "ganos-live" \
+    --iso-volume "GANOS_27_OBSIDIAN" \
+    --image-name "ganos-27-obsidian" \
     --bootappend-live "boot=live components quiet splash locales=en_US.UTF-8 keyboard-layouts=us username=liveuser hostname=ganos-live user-fullname=GanOS-Live" \
     "${@}"

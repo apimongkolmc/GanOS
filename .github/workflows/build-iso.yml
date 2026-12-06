@@ -7,7 +7,7 @@ on:
       version:
         description: "GanOS release version string"
         required: false
-        default: "1.0"
+        default: "27-obsidian"
   push:
     branches:
       - main
@@ -37,8 +37,18 @@ jobs:
           sh -n config/includes.chroot/etc/grub.d/11_ganos_alt_boot
           sh -n config/includes.chroot/etc/initramfs-tools/hooks/ganos-boot-mode
           sh -n config/includes.chroot/etc/initramfs-tools/scripts/init-top/00-ganos-cli-banner
-          bash -n build.sh scripts/build-plasma-setup-deb.sh scripts/test-qemu.sh config/includes.chroot/usr/bin/ganos-boot-mode
+          bash -n build.sh scripts/build-plasma-setup-deb.sh scripts/test-qemu.sh \
+                  config/includes.chroot/usr/bin/ganos-boot-mode \
+                  config/includes.chroot/usr/libexec/ganos-oobe-app-installer \
+                  config/includes.chroot/usr/libexec/ganos-install-vscode-copilot-ext
           python3 -m py_compile scripts/generate-boot-assets.py
+
+      - name: Test OOBE App Catalogue Installer (SSE4.1 Supported & Unsupported Branches)
+        run: |
+          GANOS_TEST_SSE41=1 bash config/includes.chroot/usr/libexec/ganos-oobe-app-installer --dry-run \
+            gimp audacity kdenlive thunderbird antigravity:gui antigravity:cli copilot:cli copilot:gh copilot:vscode vscode discord spotify
+          GANOS_TEST_SSE41=0 bash config/includes.chroot/usr/libexec/ganos-oobe-app-installer --dry-run \
+            discord vesktop
 
       - name: Verify Debian Forky live-build Config & APT Package Resolution
         run: |
@@ -74,7 +84,7 @@ jobs:
           if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
             VER="${GITHUB_REF#refs/tags/v}"
           else
-            VER="${{ inputs.version || '1.0' }}"
+            VER="${{ inputs.version || '27-obsidian' }}"
           fi
           echo "version=${VER}" >> "${GITHUB_OUTPUT}"
 

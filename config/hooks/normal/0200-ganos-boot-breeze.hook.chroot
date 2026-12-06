@@ -11,6 +11,8 @@ chmod 0755 \
     /etc/initramfs-tools/scripts/init-top/00-ganos-cli-banner \
     /etc/grub.d/11_ganos_alt_boot \
     /usr/libexec/ganos-welcome-banner \
+    /usr/libexec/ganos-oobe-app-installer \
+    /usr/libexec/ganos-install-vscode-copilot-ext \
     /usr/bin/ganos-boot-mode
 
 # Set GanOS GUI Boot Screen as default Plymouth theme (ganos-cli & breeze remain selectable)

@@ -1,14 +1,39 @@
-# GanOS Default Applications (Firefox, VLC Media Player) & Fonts
+# GanOS 27 Obsidian — Preinstalled Applications & Fonts
 # SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Optional, Developer, and Other applications are selected post-install
+# inside the KDE Plasma 6.7 OOBE wizard (`org.kde.plasmasetup.ganosapps`),
+# never in Calamares.
 
 # Web Browser: Mainline Mozilla Firefox (via official packages.mozilla.org APT repository)
 firefox
 
+# Office Suite: LibreOffice with native KDE Frameworks 6 / Plasma Breeze integration
+libreoffice
+libreoffice-kf6
+libreoffice-plasma
+libreoffice-style-breeze
+
 # Media Player: VLC Media Player
 vlc
 
-# Universal App Packaging
+# Additional Application Ecosystem: Flatpak (Flathub configured in chroot hook)
 flatpak
+
+# System Snapshots: Timeshift
+timeshift
+
+# System Information: fastfetch
+fastfetch
+
+# Device Integration: KDE Connect
+kdeconnect
+
+# Helper utilities used by GanOS OOBE Optional App Installer
+desktop-file-utils
+gpg
+python3
+tar
 
 # Crisp System Typography & Emoji Support
 fonts-noto-core

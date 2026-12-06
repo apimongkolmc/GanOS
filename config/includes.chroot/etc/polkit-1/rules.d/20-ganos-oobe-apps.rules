@@ -1,0 +1,11 @@
+// -*- mode: javascript -*-
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Allows the KDE Plasma 6.7 `plasma-setup` OOBE user to install user-selected
+// optional applications without prompting for a password before account creation.
+
+polkit.addRule(function (action, subject) {
+    if (subject.user === "plasma-setup" && action.id === "org.ganos.oobe.installapps") {
+        polkit.log("ganos-oobe: allowing optional app installation for plasma-setup");
+        return polkit.Result.YES;
+    }
+});

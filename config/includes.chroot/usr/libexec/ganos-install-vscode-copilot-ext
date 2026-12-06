@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# One-shot first-login helper to install GitHub Copilot extensions into VS Code
+# when selected during GanOS 27 Obsidian Plasma 6.7 OOBE.
+
+set -euo pipefail
+
+AUTOSTART_FILE="${HOME}/.config/autostart/ganos-copilot-vscode-ext.desktop"
+
+if command -v code >/dev/null 2>&1; then
+    code --install-extension GitHub.copilot --force || true
+    code --install-extension GitHub.copilot-chat --force || true
+    rm -f "${AUTOSTART_FILE}"
+fi

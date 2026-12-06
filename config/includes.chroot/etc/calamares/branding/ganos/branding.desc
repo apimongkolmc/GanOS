@@ -1,4 +1,4 @@
-# GanOS Calamares Branding Descriptor
+# GanOS 27 Obsidian — Calamares Branding Descriptor
 # SPDX-License-Identifier: GPL-3.0-or-later
 ---
 componentName:   ganos
@@ -11,10 +11,10 @@ windowPlacement: center
 strings:
     productName:         GanOS
     shortProductName:    GanOS
-    version:             1.0
-    shortVersion:        1.0
-    versionedName:       GanOS 1.0 (Plasma Edition)
-    shortVersionedName:  GanOS 1.0
+    version:             27 Obsidian
+    shortVersion:        27
+    versionedName:       GanOS 27 Obsidian
+    shortVersionedName:  GanOS 27
     bootloaderEntryName: GanOS
     productUrl:          https://github.com/apimongkolmc/GanOS
     supportUrl:          https://github.com/apimongkolmc/GanOS/issues
@@ -33,7 +33,7 @@ images:
 slideshow:               "show.qml"
 
 style:
-   SidebarBackground:        "#232629"
+   SidebarBackground:        "#14181d"
    SidebarText:              "#eff0f1"
    SidebarTextCurrent:       "#fcfcfc"
    SidebarBackgroundCurrent: "#1d99f3"
