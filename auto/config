@@ -1,0 +1,44 @@
+#!/bin/sh
+set -e
+
+# GanOS live-build configuration
+# Base: Debian "forky" (Testing) with KDE Plasma 6.7+, GRUB (BIOS + UEFI),
+# KDE Breeze Boot Splash (Plymouth) & Breeze GRUB Theme, Calamares Live Installer,
+# and KDE Plasma Setup (Fedora-style Post-Install OOBE).
+
+lb config noauto \
+    --mode debian \
+    --distribution forky \
+    --debian-installer none \
+    --architectures amd64 \
+    --linux-flavours amd64 \
+    --archive-areas "main contrib non-free non-free-firmware" \
+    --parent-mirror-bootstrap "http://deb.debian.org/debian/" \
+    --parent-mirror-chroot "http://deb.debian.org/debian/" \
+    --parent-mirror-chroot-security "http://security.debian.org/debian-security/" \
+    --parent-mirror-binary "http://deb.debian.org/debian/" \
+    --parent-mirror-binary-security "http://security.debian.org/debian-security/" \
+    --mirror-bootstrap "http://deb.debian.org/debian/" \
+    --mirror-chroot "http://deb.debian.org/debian/" \
+    --mirror-chroot-security "http://security.debian.org/debian-security/" \
+    --mirror-binary "http://deb.debian.org/debian/" \
+    --mirror-binary-security "http://security.debian.org/debian-security/" \
+    --security true \
+    --updates true \
+    --backports false \
+    --binary-images iso-hybrid \
+    --bootloaders "grub-pc grub-efi" \
+    --uefi-secure-boot enable \
+    --debootstrap-options "--include=ca-certificates" \
+    --chroot-squashfs-compression-type zstd \
+    --apt-recommends true \
+    --apt-indices true \
+    --firmware-chroot true \
+    --firmware-binary true \
+    --iso-application "GanOS Live" \
+    --iso-preparer "GanOS Build System (live-build)" \
+    --iso-publisher "GanOS Project" \
+    --iso-volume "GANOS_LIVE" \
+    --image-name "ganos-live" \
+    --bootappend-live "boot=live components quiet splash locales=en_US.UTF-8 keyboard-layouts=us username=liveuser hostname=ganos-live user-fullname=GanOS-Live" \
+    "${@}"

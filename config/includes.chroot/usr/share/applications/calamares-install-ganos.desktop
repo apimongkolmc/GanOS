@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Install GanOS
+GenericName=System Installer
+Keywords=ganos;calamares;system;installer;
+TryExec=calamares
+Exec=calamares-install-ganos
+Comment=Install GanOS permanently to your computer
+Icon=ganos-logo
+Terminal=false
+StartupNotify=true
+Categories=Qt;System;
+X-AppStream-Ignore=true

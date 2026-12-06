@@ -1,0 +1,16 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Places the "Install GanOS" desktop shortcut on the Live user's KDE Plasma Desktop
+
+if ! grep -q "boot=live" /proc/cmdline 2>/dev/null && [ ! -d /run/live/medium ]; then
+    exit 0
+fi
+
+DESKTOP_DIR="$(xdg-user-dir DESKTOP 2>/dev/null || echo "${HOME}/Desktop")"
+mkdir -p "${DESKTOP_DIR}"
+
+if [ -f /usr/share/applications/calamares-install-ganos.desktop ]; then
+    rm -f "${DESKTOP_DIR}/calamares-install-debian.desktop"
+    cp /usr/share/applications/calamares-install-ganos.desktop "${DESKTOP_DIR}/calamares-install-ganos.desktop"
+    chmod +x "${DESKTOP_DIR}/calamares-install-ganos.desktop"
+fi

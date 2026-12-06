@@ -1,0 +1,41 @@
+# GanOS Calamares Branding Descriptor
+# SPDX-License-Identifier: GPL-3.0-or-later
+---
+componentName:   ganos
+welcomeStyleCalamares: true
+welcomeExpandingLogo: true
+windowExpanding: normal
+windowSize: 860px,580px
+windowPlacement: center
+
+strings:
+    productName:         GanOS
+    shortProductName:    GanOS
+    version:             1.0
+    shortVersion:        1.0
+    versionedName:       GanOS 1.0 (Plasma Edition)
+    shortVersionedName:  GanOS 1.0
+    bootloaderEntryName: GanOS
+    productUrl:          https://github.com/apimongkolmc/GanOS
+    supportUrl:          https://github.com/apimongkolmc/GanOS/issues
+    knownIssuesUrl:      https://github.com/apimongkolmc/GanOS/issues
+    releaseNotesUrl:     https://github.com/apimongkolmc/GanOS/releases
+    donateUrl:           https://kde.org/community/donations/
+
+sidebar: widget
+navigation: widget
+
+images:
+    productLogo:         "ganos-logo.png"
+    productIcon:         "ganos-logo.png"
+    productWelcome:      "welcome.png"
+
+slideshow:               "show.qml"
+
+style:
+   SidebarBackground:        "#232629"
+   SidebarText:              "#eff0f1"
+   SidebarTextCurrent:       "#fcfcfc"
+   SidebarBackgroundCurrent: "#1d99f3"
+
+slideshowAPI: 2

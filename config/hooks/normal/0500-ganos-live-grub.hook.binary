@@ -1,0 +1,40 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Applies KDE Default Breeze GRUB theme & GanOS branding to the Live ISO GRUB menu
+# Executed by live-build from inside the `binary/` directory.
+
+set -e
+
+if [ -d ../chroot/usr/share/grub/themes/breeze ] && [ -d boot/grub ]; then
+    mkdir -p boot/grub/themes
+    cp -a ../chroot/usr/share/grub/themes/breeze boot/grub/themes/
+
+    # Inject KDE Breeze GRUB theme fonts & theme path into Live GRUB config
+    BREEZE_SNIPPET='
+insmod png
+insmod gfxterm
+loadfont ($root)/boot/grub/themes/breeze/unifont-regular-14.pf2
+loadfont ($root)/boot/grub/themes/breeze/unifont-regular-16.pf2
+loadfont ($root)/boot/grub/themes/breeze/unifont-bold-16.pf2
+set theme=($root)/boot/grub/themes/breeze/theme.txt
+export theme
+'
+    if [ -f boot/grub/config.cfg ]; then
+        printf "%s\n" "${BREEZE_SNIPPET}" >> boot/grub/config.cfg
+    elif [ -f boot/grub/grub.cfg ]; then
+        TMP_CFG="$(mktemp)"
+        printf "%s\n" "${BREEZE_SNIPPET}" > "${TMP_CFG}"
+        cat boot/grub/grub.cfg >> "${TMP_CFG}"
+        mv "${TMP_CFG}" boot/grub/grub.cfg
+    fi
+fi
+
+# Rebrand Live GRUB menu labels from Debian GNU/Linux Live to GanOS Live
+for cfg in boot/grub/grub.cfg boot/grub/live-theme/theme.txt; do
+    if [ -f "${cfg}" ]; then
+        sed -i \
+            -e 's/Debian GNU\/Linux Live/GanOS Live/g' \
+            -e 's/Debian GNU\/Linux/GanOS/g' \
+            "${cfg}"
+    fi
+done

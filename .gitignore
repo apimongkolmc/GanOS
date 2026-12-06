@@ -1,0 +1,28 @@
+# live-build workspace artifacts
+/.build/
+/auto.log
+/build.log
+/binary/
+/binary.*
+/cache/
+/chroot/
+/chroot.*
+/config/binary
+/config/bootstrap
+/config/chroot
+/config/common
+/config/source
+/live-image-*.iso
+/live-image-*.iso.zsync
+/live-image-*.contents
+/live-image-*.files
+/live-image-*.packages
+/*.iso
+/*.iso.sha256
+/*.log
+
+# Locally built .deb artifacts staged into config/packages.chroot/
+/config/packages.chroot/*.deb
+/dist/
+/out/
+/tmp/

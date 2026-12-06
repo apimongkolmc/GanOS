@@ -1,0 +1,24 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Configures KDE Default Breeze Boot Splash (Plymouth), SDDM, and Flathub
+
+set -e
+
+# Set KDE Default Breeze theme for Plymouth boot screen
+if command -v plymouth-set-default-theme >/dev/null 2>&1; then
+    plymouth-set-default-theme breeze
+fi
+
+# Ensure SDDM and NetworkManager are enabled
+systemctl enable sddm.service || true
+systemctl enable NetworkManager.service || true
+
+# Pre-register Flathub remote for KDE Discover out of the box
+if command -v flatpak >/dev/null 2>&1; then
+    flatpak remote-add --if-not-exists --system flathub https://dl.flathub.org/repo/flathub.flatpakrepo || true
+fi
+
+# Rebuild initramfs so the KDE Breeze Plymouth splash is embedded in the boot image
+if command -v update-initramfs >/dev/null 2>&1; then
+    update-initramfs -u -k all
+fi

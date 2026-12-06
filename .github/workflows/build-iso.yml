@@ -1,0 +1,116 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: Build GanOS Live ISO
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "GanOS release version string"
+        required: false
+        default: "1.0"
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: write
+
+jobs:
+  validate:
+    name: Validate Configuration & Package Resolution
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout GanOS
+        uses: actions/checkout@v4
+
+      - name: Check Shell Scripts Syntax
+        run: |
+          sh -n auto/config auto/build auto/clean
+          sh -n config/hooks/normal/*.chroot config/hooks/normal/*.binary
+          sh -n config/includes.chroot/usr/bin/*
+          bash -n build.sh scripts/build-plasma-setup-deb.sh scripts/test-qemu.sh
+
+      - name: Verify Debian Forky live-build Config & APT Package Resolution
+        run: |
+          docker build -t ganos-iso-builder -f Dockerfile.builder .
+          docker run --rm -v "${PWD}:/workspace" -w /workspace ganos-iso-builder bash -c '
+            set -e
+            lb config
+            test -f config/common
+            test -f config/chroot
+            test -f config/binary
+            lb clean
+          '
+
+  build-iso:
+    name: Build Bootable GanOS Live ISO (amd64)
+    needs: validate
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Free Runner Disk Space for Live ISO Chroot & SquashFS
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo docker image prune --all --force
+          df -h
+
+      - name: Checkout GanOS
+        uses: actions/checkout@v4
+
+      - name: Determine Version
+        id: meta
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            VER="${GITHUB_REF#refs/tags/v}"
+          else
+            VER="${{ inputs.version || '1.0' }}"
+          fi
+          echo "version=${VER}" >> "${GITHUB_OUTPUT}"
+
+      - name: Build KDE Plasma Setup (.deb) & GanOS Hybrid Live ISO
+        env:
+          GANOS_VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          ./build.sh --docker
+          ls -lh dist/
+
+      - name: Upload GanOS Live ISO Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ganos-${{ steps.meta.outputs.version }}-amd64-iso
+          path: |
+            dist/ganos-*.iso
+            dist/ganos-*.iso.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+      - name: Prepare Release Assets (Split if > 1.9 GiB for GitHub Releases)
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          cd dist
+          ISO_FILE="$(ls -1 ganos-*.iso | head -n 1)"
+          ISO_SIZE="$(stat -c '%s' "${ISO_FILE}")"
+          mkdir -p release_assets
+          cp "${ISO_FILE}.sha256" release_assets/
+          if [ "${ISO_SIZE}" -le 2040109465 ]; then
+            cp "${ISO_FILE}" release_assets/
+          else
+            split -b 1900M -d "${ISO_FILE}" "release_assets/${ISO_FILE}.part"
+          fi
+          ls -lh release_assets/
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" dist/release_assets/* \
+            --title "GanOS ${{ steps.meta.outputs.version }}" \
+            --generate-notes

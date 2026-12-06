@@ -1,0 +1,18 @@
+# GanOS Default Applications (Firefox, VLC Media Player) & Fonts
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# Web Browser: Mainline Mozilla Firefox (via official packages.mozilla.org APT repository)
+firefox
+
+# Media Player: VLC Media Player
+vlc
+
+# Universal App Packaging
+flatpak
+
+# Crisp System Typography & Emoji Support
+fonts-noto-core
+fonts-noto-color-emoji
+fonts-noto-cjk
+fonts-liberation2
+fonts-hack

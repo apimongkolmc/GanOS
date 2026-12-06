@@ -1,0 +1,19 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Arms KDE Plasma Setup (Fedora-style Post-Install OOBE) & KDE Welcome Center
+
+set -e
+
+# Create the `plasma-setup` system user defined in /usr/lib/sysusers.d/plasma-setup-sysuser.conf
+if command -v systemd-sysusers >/dev/null 2>&1; then
+    systemd-sysusers plasma-setup-sysuser.conf || systemd-sysusers || true
+fi
+
+# Enable plasma-setup.service so it runs automatically on first boot after installation
+# (10-ganos-live.conf skips it during Live ISO boot via ConditionKernelCommandLine=!boot=live)
+if [ -f /usr/lib/systemd/system/plasma-setup.service ] || [ -f /lib/systemd/system/plasma-setup.service ]; then
+    systemctl enable plasma-setup.service || true
+fi
+
+# Ensure completion flag is NOT present in the squashfs image
+rm -f /etc/plasma-setup-done

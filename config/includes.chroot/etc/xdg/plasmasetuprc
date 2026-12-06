@@ -1,0 +1,8 @@
+# GanOS KDE Plasma Setup system configuration
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Upstream defaults to Fedora's "wheel" group; on Debian-based GanOS,
+# administrative privileges use "sudo" along with standard hardware groups.
+
+[Accounts]
+UserGroups=sudo,adm,cdrom,dip,plugdev,users,lpadmin,netdev,audio,video,bluetooth,scanner

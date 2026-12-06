@@ -1,0 +1,53 @@
+# GanOS Core System, Hardware Firmware, Audio (PipeWire), and Networking
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# Debian Live subsystem & init
+live-boot
+live-config
+live-config-systemd
+systemd-sysv
+dbus
+polkitd
+accountsservice
+sudo
+locales
+keyboard-configuration
+console-setup
+
+# Networking & Bluetooth stack
+network-manager
+wpasupplicant
+wireless-regdb
+rfkill
+
+# Audio stack (PipeWire + WirePlumber)
+pipewire
+pipewire-pulse
+pipewire-alsa
+wireplumber
+alsa-utils
+
+# Hardware Firmware & CPU Microcode
+firmware-linux
+firmware-linux-nonfree
+firmware-misc-nonfree
+firmware-iwlwifi
+firmware-realtek
+firmware-amd-graphics
+intel-microcode
+amd64-microcode
+
+# Filesystems, Disks, Power & Essential CLI utilities
+ca-certificates
+curl
+wget
+bash-completion
+less
+nano
+udisks2
+upower
+power-profiles-daemon
+ntfs-3g
+exfatprogs
+dosfstools
+btrfs-progs
