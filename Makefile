@@ -1,9 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # GanOS Build Makefile
 
-.PHONY: all iso docker-iso plasma-setup-deb test-qemu clean
+.PHONY: all iso docker-iso boot-assets plasma-setup-deb test-qemu clean
 
 all: iso
+
+boot-assets:
+	python3 ./scripts/generate-boot-assets.py
 
 plasma-setup-deb:
 	./scripts/build-plasma-setup-deb.sh

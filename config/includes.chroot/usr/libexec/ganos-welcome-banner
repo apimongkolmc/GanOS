@@ -1,0 +1,52 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Prints "Welcome to GanOS!" on /dev/console in CLI Boot Screen mode if not
+# already printed by the early initramfs stage.
+
+if [ -f /run/ganos-welcome-printed ]; then
+    exit 0
+fi
+
+BOOT_MODE="gui"
+if [ -f /etc/ganos/boot-mode ]; then
+    BOOT_MODE="$(tr -d '[:space:]' < /etc/ganos/boot-mode 2>/dev/null || echo gui)"
+fi
+
+PLY_THEME=""
+if command -v plymouth-set-default-theme >/dev/null 2>&1; then
+    PLY_THEME="$(plymouth-set-default-theme 2>/dev/null || true)"
+fi
+
+SHOW_CLI=0
+FORCE_GUI=0
+HAS_SPLASH=0
+for arg in $(cat /proc/cmdline 2>/dev/null); do
+    case "$arg" in
+        ganos.boot=cli|nosplash|plymouth.enable=0)
+            SHOW_CLI=1
+            ;;
+        ganos.boot=gui)
+            FORCE_GUI=1
+            ;;
+        splash)
+            HAS_SPLASH=1
+            ;;
+    esac
+done
+
+if [ "$FORCE_GUI" -eq 1 ]; then
+    exit 0
+fi
+
+if [ "$BOOT_MODE" = "cli" ] || [ "$PLY_THEME" = "ganos-cli" ] || [ "$HAS_SPLASH" -eq 0 ]; then
+    SHOW_CLI=1
+fi
+
+if [ "$SHOW_CLI" -eq 1 ]; then
+    for tty_dev in /dev/tty1 /dev/console; do
+        if [ -c "$tty_dev" ]; then
+            printf '\033[2J\033[H\033[1;36mWelcome to GanOS!\033[0m\n\033[2m------------------------------------------------------------\033[0m\n' > "$tty_dev" 2>/dev/null && break
+        fi
+    done
+    : > /run/ganos-welcome-printed 2>/dev/null || true
+fi

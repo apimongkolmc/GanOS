@@ -1,0 +1,9 @@
+[Plymouth Theme]
+Name=GanOS GUI
+Description=GanOS Graphical Boot Screen (Clean Dark Geometric Splash)
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/ganos-gui
+ScriptFile=/usr/share/plymouth/themes/ganos-gui/ganos-gui.script
+ConsoleLogBackgroundColor=0x00000000

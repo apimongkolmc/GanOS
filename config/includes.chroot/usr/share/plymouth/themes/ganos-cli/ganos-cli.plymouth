@@ -1,0 +1,4 @@
+[Plymouth Theme]
+Name=GanOS CLI
+Description=GanOS CLI Boot Screen ("Welcome to GanOS!" + Verbose Boot Log)
+ModuleName=details

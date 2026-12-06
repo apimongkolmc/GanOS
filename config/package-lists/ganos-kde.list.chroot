@@ -12,6 +12,7 @@ xwayland
 sddm
 sddm-theme-breeze
 kde-config-sddm
+kde-config-plymouth
 kde-config-gtk-style
 breeze
 breeze-gtk-theme

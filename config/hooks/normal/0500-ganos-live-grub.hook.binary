@@ -1,6 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Applies KDE Default Breeze GRUB theme & GanOS branding to the Live ISO GRUB menu
+# Applies KDE Breeze GRUB theme & dual GUI / CLI Boot Screen entries to Live ISO GRUB
 # Executed by live-build from inside the `binary/` directory.
 
 set -e
@@ -9,7 +9,6 @@ if [ -d ../chroot/usr/share/grub/themes/breeze ] && [ -d boot/grub ]; then
     mkdir -p boot/grub/themes
     cp -a ../chroot/usr/share/grub/themes/breeze boot/grub/themes/
 
-    # Inject KDE Breeze GRUB theme fonts & theme path into Live GRUB config
     BREEZE_SNIPPET='
 insmod png
 insmod gfxterm
@@ -29,12 +28,37 @@ export theme
     fi
 fi
 
-# Rebrand Live GRUB menu labels from Debian GNU/Linux Live to GanOS Live
+# Rebrand Live GRUB menu labels and inject explicit CLI Boot Screen entry right after GUI entry
 for cfg in boot/grub/grub.cfg boot/grub/live-theme/theme.txt; do
     if [ -f "${cfg}" ]; then
         sed -i \
-            -e 's/Debian GNU\/Linux Live/GanOS Live/g' \
+            -e 's/Debian GNU\/Linux Live/GanOS Live (GUI Boot Screen)/g' \
             -e 's/Debian GNU\/Linux/GanOS/g' \
             "${cfg}"
     fi
 done
+
+if [ -f boot/grub/grub.cfg ]; then
+    CLI_ENTRY="$(awk '
+        /^menuentry / && !done {
+            in_first = 1
+            block = $0 "\n"
+            next
+        }
+        in_first {
+            block = block $0 "\n"
+            if (/^\}[[:space:]]*$/) {
+                done = 1
+                in_first = 0
+                gsub(/GUI Boot Screen/, "CLI Boot Screen - Boot Log", block)
+                gsub(/quiet splash/, "ganos.boot=cli systemd.show_status=true loglevel=4", block)
+                gsub(/--hotkey=[a-z]/, "", block)
+                printf "%s", block
+            }
+        }
+    ' boot/grub/grub.cfg)"
+
+    if [ -n "${CLI_ENTRY}" ]; then
+        printf "\n# GanOS CLI Boot Screen (Verbose Boot Log)\n%s\n" "${CLI_ENTRY}" >> boot/grub/grub.cfg
+    fi
+fi

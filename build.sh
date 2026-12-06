@@ -63,7 +63,13 @@ if [[ "$(id -u)" -ne 0 ]]; then
 fi
 
 echo "[GanOS] Step 2/3: Configuring and building Debian Live ISO via live-build..."
-chmod +x auto/config auto/build auto/clean config/hooks/normal/* config/includes.chroot/usr/bin/*
+chmod +x auto/config auto/build auto/clean \
+         config/hooks/normal/* \
+         config/includes.chroot/usr/bin/* \
+         config/includes.chroot/usr/libexec/* \
+         config/includes.chroot/etc/grub.d/* \
+         config/includes.chroot/etc/initramfs-tools/hooks/* \
+         config/includes.chroot/etc/initramfs-tools/scripts/init-top/*
 
 lb clean
 lb config

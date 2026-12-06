@@ -1,0 +1,52 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# initramfs-tools init-top script: prints "Welcome to GanOS!" at the very top
+# of the console when booting in CLI Boot Screen mode before boot logs stream.
+
+PREREQ=""
+prereqs() {
+    echo "$PREREQ"
+}
+
+case "${1:-}" in
+    prereqs)
+        prereqs
+        exit 0
+        ;;
+esac
+
+BOOT_MODE="gui"
+if [ -f /etc/ganos/boot-mode ]; then
+    BOOT_MODE="$(cat /etc/ganos/boot-mode 2>/dev/null | tr -d '[:space:]')"
+fi
+
+SHOW_CLI=0
+Has_Splash=0
+
+for x in $(cat /proc/cmdline 2>/dev/null); do
+    case "$x" in
+        ganos.boot=cli)
+            SHOW_CLI=1
+            ;;
+        ganos.boot=gui)
+            SHOW_CLI=0
+            BOOT_MODE="gui"
+            ;;
+        splash)
+            Has_Splash=1
+            ;;
+        nosplash|plymouth.enable=0)
+            SHOW_CLI=1
+            ;;
+    esac
+done
+
+if [ "$BOOT_MODE" = "cli" ] || [ "$Has_Splash" -eq 0 ]; then
+    SHOW_CLI=1
+fi
+
+if [ "$SHOW_CLI" -eq 1 ] && [ -c /dev/console ]; then
+    printf '\033[2J\033[H\033[1;36mWelcome to GanOS!\033[0m\n\033[2m------------------------------------------------------------\033[0m\n' > /dev/console 2>/dev/null || true
+    mkdir -p /run
+    : > /run/ganos-welcome-printed 2>/dev/null || true
+fi

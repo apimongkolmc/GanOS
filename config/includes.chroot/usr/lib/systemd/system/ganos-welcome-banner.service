@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+[Unit]
+Description=GanOS CLI Boot Screen Welcome Banner
+DefaultDependencies=no
+Before=sysinit.target systemd-journald.service plymouth-start.service
+ConditionPathExists=!/run/ganos-welcome-printed
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/ganos-welcome-banner
+RemainAfterExit=yes
+
+[Install]
+WantedBy=sysinit.target

@@ -28,12 +28,17 @@ jobs:
       - name: Checkout GanOS
         uses: actions/checkout@v4
 
-      - name: Check Shell Scripts Syntax
+      - name: Check Shell & Asset Generator Scripts Syntax
         run: |
           sh -n auto/config auto/build auto/clean
           sh -n config/hooks/normal/*.chroot config/hooks/normal/*.binary
-          sh -n config/includes.chroot/usr/bin/*
-          bash -n build.sh scripts/build-plasma-setup-deb.sh scripts/test-qemu.sh
+          sh -n config/includes.chroot/usr/bin/add-ganos-desktop-icon config/includes.chroot/usr/bin/calamares-install-ganos
+          sh -n config/includes.chroot/usr/libexec/ganos-welcome-banner
+          sh -n config/includes.chroot/etc/grub.d/11_ganos_alt_boot
+          sh -n config/includes.chroot/etc/initramfs-tools/hooks/ganos-boot-mode
+          sh -n config/includes.chroot/etc/initramfs-tools/scripts/init-top/00-ganos-cli-banner
+          bash -n build.sh scripts/build-plasma-setup-deb.sh scripts/test-qemu.sh config/includes.chroot/usr/bin/ganos-boot-mode
+          python3 -m py_compile scripts/generate-boot-assets.py
 
       - name: Verify Debian Forky live-build Config & APT Package Resolution
         run: |

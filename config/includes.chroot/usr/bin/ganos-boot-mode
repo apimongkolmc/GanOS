@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# ganos-boot-mode — Switch GanOS between its 2 official Boot Screen versions:
+#   1. gui : GanOS Graphical Boot Screen (`ganos-gui` Plymouth splash, quiet splash)
+#   2. cli : GanOS CLI Boot Screen (prints "Welcome to GanOS!" then shows live boot log)
+
+set -euo pipefail
+
+MODE_FILE="/etc/ganos/boot-mode"
+GRUB_DROPIN="/etc/default/grub.d/99-ganos-breeze.cfg"
+
+usage() {
+    cat <<'EOF'
+Usage:
+  ganos-boot-mode status      Show the active GanOS boot screen version
+  sudo ganos-boot-mode gui    Switch default boot screen to GUI (GanOS Graphical Splash)
+  sudo ganos-boot-mode cli    Switch default boot screen to CLI ("Welcome to GanOS!" + Boot Log)
+EOF
+}
+
+current_mode() {
+    if [[ -f "${MODE_FILE}" ]]; then
+        tr -d '[:space:]' < "${MODE_FILE}"
+    else
+        echo "gui"
+    fi
+}
+
+cmd="${1:-status}"
+
+case "${cmd}" in
+    status)
+        mode="$(current_mode)"
+        ply="unknown"
+        if command -v plymouth-set-default-theme >/dev/null 2>&1; then
+            ply="$(plymouth-set-default-theme 2>/dev/null || echo unknown)"
+        fi
+        echo "Active GanOS Boot Screen : ${mode}"
+        echo "Plymouth Default Theme   : ${ply}"
+        if [[ "${mode}" == "cli" ]]; then
+            echo "Behavior                 : Displays 'Welcome to GanOS!' then streams boot logs before Login Screen"
+        else
+            echo "Behavior                 : Displays GanOS Graphical Boot Splash (ganos-gui)"
+        fi
+        ;;
+    gui|cli)
+        if [[ "$(id -u)" -ne 0 ]]; then
+            echo "Error: switching boot screen mode requires root (run with sudo)." >&2
+            exit 1
+        fi
+
+        mkdir -p /etc/ganos /etc/default/grub.d
+
+        if [[ "${cmd}" == "gui" ]]; then
+            echo "gui" > "${MODE_FILE}"
+            PLY_TARGET="ganos-gui"
+            CMDLINE="quiet splash"
+        else
+            echo "cli" > "${MODE_FILE}"
+            PLY_TARGET="ganos-cli"
+            CMDLINE="ganos.boot=cli systemd.show_status=true loglevel=4"
+        fi
+
+        cat > "${GRUB_DROPIN}" <<EOF
+# GanOS GRUB Bootloader Configuration (Managed by ganos-boot-mode)
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+GRUB_DISTRIBUTOR="GanOS"
+GRUB_TIMEOUT=5
+GRUB_CMDLINE_LINUX_DEFAULT="${CMDLINE}"
+GRUB_THEME="/usr/share/grub/themes/breeze/theme.txt"
+GRUB_GFXMODE="auto"
+GRUB_GFXPAYLOAD_LINUX="keep"
+EOF
+
+        if command -v plymouth-set-default-theme >/dev/null 2>&1; then
+            plymouth-set-default-theme "${PLY_TARGET}"
+        fi
+
+        if command -v update-initramfs >/dev/null 2>&1; then
+            echo "[ganos-boot-mode] Updating initramfs..."
+            update-initramfs -u
+        fi
+
+        if command -v update-grub >/dev/null 2>&1; then
+            echo "[ganos-boot-mode] Updating GRUB bootloader menu..."
+            update-grub
+        fi
+
+        echo "[ganos-boot-mode] Default boot screen set to '${cmd}' (${PLY_TARGET})."
+        ;;
+    -h|--help|help)
+        usage
+        ;;
+    *)
+        echo "Unknown command: ${cmd}" >&2
+        usage >&2
+        exit 1
+        ;;
+esac
