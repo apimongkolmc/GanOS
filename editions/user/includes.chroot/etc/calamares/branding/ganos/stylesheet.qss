@@ -1,0 +1,193 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * GanOS 27.0.0 Obsidian — Calamares Installer Stylesheet (v2.0_gos27-00)
+ * Visual Spec:
+ *   - Purple sidebar (#2D1B4E with #7C3AED active pill)
+ *   - Light purple content area (#F3EEFF)
+ *   - Inter font family, consistent spacing, polished rounded buttons & custom SVG icons
+ *   - Made with ♥ by MCrganMan, Installer from KDE
+ */
+
+* {
+    font-family: "Inter", "Noto Sans", "DejaVu Sans", sans-serif;
+    font-size: 13px;
+}
+
+QMainWindow,
+#mainApp,
+QWidget#mainContent,
+QStackedWidget {
+    background-color: #F3EEFF;
+    color: #1E1338;
+}
+
+#sidebarApp {
+    background-color: #2D1B4E;
+    color: #EDE9FE;
+    border-right: 1px solid #4C1D95;
+}
+
+#sidebarApp QListView,
+#sidebarMenuApp {
+    background-color: #2D1B4E;
+    color: #EDE9FE;
+    border: none;
+    border-radius: 0px;
+    padding: 4px 0px;
+}
+
+#sidebarApp QPushButton {
+    background-color: #3B2466;
+    color: #EDE9FE;
+    border: 1px solid #5B21B6;
+}
+
+#sidebarApp QPushButton:hover {
+    background-color: #4C1D95;
+    border-color: #22D3EE;
+}
+
+#logoApp {
+    padding: 16px 12px 12px 12px;
+    background-color: transparent;
+}
+
+QLabel {
+    color: #1E1338;
+    background-color: transparent;
+}
+
+/* Polished Primary & Navigation Buttons */
+QPushButton {
+    background-color: #FFFFFF;
+    color: #2D1B4E;
+    border: 1px solid #C4B5FD;
+    border-radius: 8px;
+    padding: 8px 18px;
+    font-weight: 600;
+    min-height: 20px;
+}
+
+QPushButton:hover {
+    background-color: #EDE9FE;
+    border-color: #7C3AED;
+}
+
+QPushButton:pressed {
+    background-color: #DDD6FE;
+    border-color: #5B21B6;
+}
+
+QPushButton:disabled {
+    background-color: #EDE9FE;
+    color: #9CA3AF;
+    border-color: #DDD6FE;
+}
+
+QPushButton#view-button-next,
+QPushButton#nextButton {
+    background-color: #6D28D9;
+    color: #FFFFFF;
+    border: 1px solid #5B21B6;
+    qproperty-icon: url(/etc/calamares/branding/ganos/icons/next.svg);
+}
+
+QPushButton#view-button-next:hover,
+QPushButton#nextButton:hover {
+    background-color: #7C3AED;
+    border-color: #22D3EE;
+}
+
+QPushButton#view-button-back,
+QPushButton#backButton {
+    qproperty-icon: url(/etc/calamares/branding/ganos/icons/back.svg);
+}
+
+QPushButton#view-button-cancel,
+QPushButton#quitButton {
+    qproperty-icon: url(/etc/calamares/branding/ganos/icons/cancel.svg);
+}
+
+QPushButton#releaseNotesButton {
+    qproperty-icon: url(/etc/calamares/branding/ganos/icons/release.svg);
+}
+
+QPushButton#supportButton {
+    qproperty-icon: url(/etc/calamares/branding/ganos/icons/support.svg);
+}
+
+QPushButton#knownIssuesButton {
+    qproperty-icon: url(/etc/calamares/branding/ganos/icons/issues.svg);
+}
+
+/* Inputs, Dropdowns & Lists */
+QLineEdit,
+QComboBox,
+QSpinBox,
+QTextEdit,
+QPlainTextEdit,
+QListView,
+QTreeView,
+QScrollArea {
+    background-color: #FFFFFF;
+    color: #1E1338;
+    border: 1px solid #C4B5FD;
+    border-radius: 8px;
+    padding: 6px 10px;
+    selection-background-color: #7C3AED;
+    selection-color: #FFFFFF;
+}
+
+QLineEdit:focus,
+QComboBox:focus,
+QListView:focus,
+QTreeView:focus {
+    border: 2px solid #7C3AED;
+}
+
+QComboBox::drop-down {
+    border: none;
+    padding-right: 8px;
+}
+
+QCheckBox,
+QRadioButton {
+    color: #1E1338;
+    spacing: 8px;
+}
+
+QProgressBar {
+    background-color: #DDD6FE;
+    border: 1px solid #C4B5FD;
+    border-radius: 8px;
+    height: 16px;
+    text-align: center;
+    color: #1E1338;
+    font-weight: 600;
+}
+
+QProgressBar::chunk {
+    background-color: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #6D28D9, stop:1 #06B6D4);
+    border-radius: 7px;
+}
+
+QScrollBar:vertical {
+    background: #EDE9FE;
+    width: 10px;
+    border-radius: 5px;
+    margin: 2px;
+}
+
+QScrollBar::handle:vertical {
+    background: #A78BFA;
+    border-radius: 5px;
+    min-height: 28px;
+}
+
+QScrollBar::handle:vertical:hover {
+    background: #7C3AED;
+}
+
+QScrollBar::add-line:vertical,
+QScrollBar::sub-line:vertical {
+    height: 0px;
+}

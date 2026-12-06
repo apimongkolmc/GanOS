@@ -1,0 +1,5 @@
+[General]
+LogoPath=/usr/share/pixmaps/ganos-logo.png
+Website=https://github.com/apimongkolmc/GanOS
+Variant=User Edition (MCrganManOS — Pre-Release)
+UseOSReleaseVersion=true

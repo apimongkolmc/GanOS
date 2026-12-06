@@ -1,0 +1,110 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# GanOS 27.0.0 Obsidian (MCrganManOS) — Custom GRUB 2 Theme
+# Layout: Official GanOS emblem on the LEFT, Boot Menu on the RIGHT.
+
+title-text: ""
+desktop-image: "background.png"
+desktop-color: "#090612"
+terminal-font: "Unifont Regular 16"
+terminal-left: "4%"
+terminal-top: "6%"
+terminal-width: "92%"
+terminal-height: "84%"
+terminal-border: "0"
+
+# --- LEFT COLUMN: Official GanOS Logo & Identity ---
++ image {
+    left = 13%
+    top = 27%
+    width = 260
+    height = 260
+    file = "ganos-emblem.png"
+}
+
++ label {
+    left = 4%
+    top = 56%
+    width = 34%
+    align = "center"
+    text = "GanOS 27.0.0"
+    font = "Unifont Bold 16"
+    color = "#F8FAFC"
+}
+
++ label {
+    left = 4%
+    top = 61%
+    width = 34%
+    align = "center"
+    text = "OBSIDIAN  •  PRE-RELEASE"
+    font = "Unifont Regular 16"
+    color = "#C084FC"
+}
+
++ label {
+    left = 4%
+    top = 66%
+    width = 34%
+    align = "center"
+    text = "MCrganManOS"
+    font = "Unifont Regular 14"
+    color = "#22D3EE"
+}
+
+# --- RIGHT COLUMN: Boot Menu ---
++ label {
+    left = 43%
+    top = 18%
+    width = 52%
+    align = "left"
+    text = "Boot Menu"
+    font = "Unifont Bold 16"
+    color = "#E9D5FF"
+}
+
++ boot_menu {
+    left = 43%
+    top = 23%
+    width = 52%
+    height = 50%
+    menu_pixmap_style = "menu_*.png"
+    selected_item_pixmap_style = "select_*.png"
+    icon_width = 0
+    icon_height = 0
+    item_icon_space = 10
+    item_height = 46
+    item_padding = 14
+    item_spacing = 8
+    item_font = "Unifont Regular 16"
+    item_color = "#CBD5E1"
+    selected_item_font = "Unifont Bold 16"
+    selected_item_color = "#FFFFFF"
+    scrollbar = false
+}
+
+# --- TIMEOUT COUNTDOWN BAR ---
++ progress_bar {
+    id = "__timeout__"
+    left = 43%
+    top = 77%
+    width = 52%
+    height = 24
+    show_text = true
+    font = "Unifont Regular 14"
+    text_color = "#E2E8F0"
+    align = "center"
+    text = "Starting selected option in %d s..."
+    bar_style = "progress_*.png"
+    highlight_style = "progress_hl_*.png"
+}
+
+# --- BOTTOM KEYBOARD CONTROLS LEGEND ---
++ label {
+    left = 4%
+    top = 89%
+    width = 92%
+    align = "center"
+    font = "Unifont Regular 14"
+    color = "#94A3B8"
+    text = "[UP / DOWN] Move   |   [ENTER] Open / Select   |   [E] Edit Configs   |   [C] GRUB Console   |   [1-6] Quick Select"
+}

@@ -1,0 +1,25 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# GanOS 27.0.0 Obsidian — Server Edition Finalization Hook
+# Keeps Server Edition strictly headless (multi-user.target), enables SSH & Docker,
+# and configures Gan-Cinst & headless CLI boot defaults.
+
+set -e
+
+chmod 0755 /usr/sbin/gan-cinst
+chmod 0644 /etc/ssh/sshd_config.d/50-ganos-server.conf /etc/profile.d/95-ganos-server-live.sh
+
+# Strictly headless multi-user boot target by default
+systemctl set-default multi-user.target || true
+
+# Enable core Server Edition services
+systemctl enable ssh.service || systemctl enable sshd.service || true
+systemctl enable docker.service || true
+systemctl enable NetworkManager.service || true
+systemctl enable systemd-timesyncd.service || true
+
+# Configure GRUB cmdline for headless CLI boot log on Server Edition
+if [ -f /etc/default/grub.d/99-ganos-obsidian.cfg ]; then
+    sed -i 's|^GRUB_CMDLINE_LINUX_DEFAULT=.*|GRUB_CMDLINE_LINUX_DEFAULT="ganos.boot=cli systemd.show_status=true loglevel=4"|' \
+        /etc/default/grub.d/99-ganos-obsidian.cfg
+fi

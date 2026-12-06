@@ -1,0 +1,12 @@
+{
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "GanOS Project / MCrganMan"
+            }
+        ],
+        "Id": "GanOS-AgnesTachyon-Dance",
+        "License": "GPL-3.0-or-later",
+        "Name": "Agnes Tachyon Dance (GanOS Desktop Option)"
+    }
+}

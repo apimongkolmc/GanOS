@@ -1,29 +1,36 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# GanOS Build Makefile
+# GanOS 27.0.0 Obsidian (MCrganManOS) — Build Makefile
 
-.PHONY: all iso docker-iso boot-assets plasma-setup-deb test-qemu clean
+.PHONY: all user-iso server-iso all-isos assets plasma-setup-deb proot test test-qemu-uefi test-qemu-bios clean
 
-all: iso
+all: all-isos
 
-boot-assets:
-	python3 ./scripts/generate-boot-assets.py
+assets:
+	python3 ./scripts/generate-all-assets.py
 
 plasma-setup-deb:
 	./scripts/build-plasma-setup-deb.sh
 
-iso:
-	./build.sh
+user-iso:
+	./build.sh --docker --edition user
 
-docker-iso:
-	./build.sh --docker
+server-iso:
+	./build.sh --docker --edition server
 
-test-qemu:
-	./scripts/test-qemu.sh
+all-isos:
+	./build.sh --docker --edition all
+
+proot:
+	./scripts/build-proot-rootfs.sh
+
+test:
+	./scripts/test-suite.sh
+
+test-qemu-uefi:
+	./scripts/test-qemu.sh --uefi
+
+test-qemu-bios:
+	./scripts/test-qemu.sh --bios
 
 clean:
-	@if command -v lb >/dev/null 2>&1 && [ "$$(id -u)" -eq 0 ]; then \
-		./auto/clean; \
-	elif command -v docker >/dev/null 2>&1; then \
-		docker run --rm --privileged -v "$$(pwd):/workspace" -w /workspace debian:forky rm -rf .build binary chroot cache config/binary config/bootstrap config/chroot config/common config/source build.log; \
-	fi
-	rm -rf dist config/packages.chroot/*.deb
+	rm -rf work dist config/packages.chroot/*.deb

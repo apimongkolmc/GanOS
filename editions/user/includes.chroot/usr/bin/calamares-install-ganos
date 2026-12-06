@@ -1,0 +1,29 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Wrapper for launching the Calamares installer ("GanOS Local Installer" / "Install GanOS")
+# Works seamlessly on both KDE Plasma Wayland (via XWayland) and X11 sessions.
+
+if [ -f /etc/fstab ]; then
+    sudo mv /etc/fstab /etc/fstab.orig.calamares 2>/dev/null || true
+fi
+
+if command -v xhost >/dev/null 2>&1; then
+    xhost +si:localuser:root >/dev/null 2>&1 || true
+fi
+
+DISP="${DISPLAY:-:0}"
+XAUTH="${XAUTHORITY:-${HOME}/.Xauthority}"
+
+if sudo -n true 2>/dev/null; then
+    sudo env "DISPLAY=${DISP}" "XAUTHORITY=${XAUTH}" "QT_QPA_PLATFORM=xcb" calamares "$@"
+else
+    pkexec env "DISPLAY=${DISP}" "XAUTHORITY=${XAUTH}" "QT_QPA_PLATFORM=xcb" calamares "$@"
+fi
+
+if command -v xhost >/dev/null 2>&1; then
+    xhost -si:localuser:root >/dev/null 2>&1 || true
+fi
+
+if [ -f /etc/fstab.orig.calamares ]; then
+    sudo mv /etc/fstab.orig.calamares /etc/fstab 2>/dev/null || true
+fi

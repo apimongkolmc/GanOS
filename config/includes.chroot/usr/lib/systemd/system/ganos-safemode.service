@@ -1,0 +1,14 @@
+[Unit]
+Description=GanOS Safe Mode Guard (No External Apps)
+DefaultDependencies=no
+After=local-fs.target
+Before=basic.target display-manager.service multi-user.target
+ConditionKernelCommandLine=ganos.safemode=1
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/ganos-safemode-guard
+RemainAfterExit=yes
+
+[Install]
+WantedBy=sysinit.target

@@ -1,0 +1,12 @@
+[1]
+Description=GanOS Local Installer — Crisp High-Contrast Window Controls
+title=GanOS
+titlematch=2
+wmclass=calamares
+wmclassmatch=1
+decocolor=BreezeLight
+decocolorrule=2
+
+[General]
+count=1
+rules=1

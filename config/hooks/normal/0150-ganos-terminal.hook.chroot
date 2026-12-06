@@ -1,0 +1,59 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# GanOS 27.0.0 Obsidian — GanOS Terminal (gterm + Pokémon UI + GanOS Prompt) Hook
+# Applies cleanly to BOTH User Edition and Server Edition (including headless SSH).
+
+set -e
+
+chmod 0755 /usr/bin/gterm /usr/libexec/ganos-term-welcome
+chmod 0644 /etc/ganos/gterm.conf /etc/tmux.conf /etc/profile.d/90-ganos-terminal.sh /etc/zsh/zshrc.d/90-ganos-terminal.zsh
+
+# Wire /etc/zsh/zshrc to source /etc/zsh/zshrc.d/*.zsh (preserves Debian defaults cleanly)
+if [ -f /etc/zsh/zshrc ]; then
+    if ! grep -q "90-ganos-terminal.zsh" /etc/zsh/zshrc; then
+        cat >> /etc/zsh/zshrc <<'EOF'
+
+# GanOS 27.0.0 Obsidian — Load modular GanOS Terminal hooks
+if [ -d /etc/zsh/zshrc.d ]; then
+    for _gz in /etc/zsh/zshrc.d/*.zsh; do
+        [ -r "$_gz" ] && . "$_gz"
+    done
+    unset _gz
+fi
+EOF
+    fi
+fi
+
+# Wire /etc/bash.bashrc for interactive non-login Bash shells too
+if [ -f /etc/bash.bashrc ]; then
+    if ! grep -q "90-ganos-terminal.sh" /etc/bash.bashrc; then
+        cat >> /etc/bash.bashrc <<'EOF'
+
+# GanOS 27.0.0 Obsidian — GanOS Terminal Bash integration
+if [ -r /etc/profile.d/90-ganos-terminal.sh ]; then
+    . /etc/profile.d/90-ganos-terminal.sh
+fi
+EOF
+    fi
+fi
+
+# Ensure /root/.zshrc exists so root shells never hit zsh-newuser-install
+if [ -f /etc/skel/.zshrc ] && [ ! -f /root/.zshrc ]; then
+    cp /etc/skel/.zshrc /root/.zshrc
+fi
+
+# Set Zsh as default login shell for newly created users (Bash remains fully supported)
+if [ -x /usr/bin/zsh ]; then
+    if [ -f /etc/default/useradd ]; then
+        sed -i 's|^SHELL=.*|SHELL=/usr/bin/zsh|' /etc/default/useradd
+        if ! grep -q '^SHELL=' /etc/default/useradd; then
+            echo 'SHELL=/usr/bin/zsh' >> /etc/default/useradd
+        fi
+    fi
+    if [ -f /etc/adduser.conf ]; then
+        sed -i 's|^#\?DSHELL=.*|DSHELL=/usr/bin/zsh|' /etc/adduser.conf
+        if ! grep -q '^DSHELL=' /etc/adduser.conf; then
+            echo 'DSHELL=/usr/bin/zsh' >> /etc/adduser.conf
+        fi
+    fi
+fi

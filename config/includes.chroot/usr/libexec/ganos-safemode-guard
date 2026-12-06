@@ -1,0 +1,28 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# GanOS Safe Mode Guard — Enforces "No external apps" when booted with ganos.safemode=1
+
+set -e
+
+if ! grep -qw "ganos.safemode=1" /proc/cmdline 2>/dev/null; then
+    exit 0
+fi
+
+mkdir -p /run/ganos
+printf '1\n' > /run/ganos/safe-mode
+
+# Temporarily stop non-essential external app daemons in runtime only (never alters disk config)
+for svc in docker.service containerd.service flatpak-system-helper.service snapd.service ollama.service AdGuardHome.service smbd.service nmbd.service freeradius.service; do
+    systemctl stop "${svc}" 2>/dev/null || true
+    systemctl mask --runtime "${svc}" 2>/dev/null || true
+done
+
+# Provide a clean runtime XDG autostart blocker notice for desktop sessions
+mkdir -p /run/ganos/safemode-profile
+cat > /run/ganos/safemode-profile/README <<'EOF'
+GanOS 27.0.0 Obsidian — SAFE MODE Active (No external apps)
+External user autostart apps and third-party background services are suspended for this boot session.
+Reboot normally into "Start GanOS" to restore all applications and services.
+EOF
+
+logger -t ganos-safemode "GanOS Safe Mode active: external apps and third-party services masked for this boot."

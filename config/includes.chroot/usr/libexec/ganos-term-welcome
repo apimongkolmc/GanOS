@@ -1,0 +1,393 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""
+ganos-term-welcome — GanOS Terminal Welcome Screen & Pokémon UI Renderer
+Works on User Edition (Konsole), Server Edition (TTY), and headless SSH sessions.
+Zero GUI dependencies; degrades gracefully on 16-color terminals.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import platform
+import random
+import shutil
+import socket
+import sys
+import time
+from pathlib import Path
+
+SYSTEM_CONF = Path("/etc/ganos/gterm.conf")
+
+# Obsidian theme palette (256-color + 16-color fallback)
+def color_code(c256: int, c16: int, bold: bool = False) -> str:
+    term = os.environ.get("TERM", "")
+    prefix = "1;" if bold else ""
+    if "256color" in term or os.environ.get("COLORTERM") in ("truecolor", "24bit"):
+        return f"\033[{prefix}38;5;{c256}m"
+    if term in ("dumb", ""):
+        return ""
+    return f"\033[{prefix}{c16}m"
+
+
+RESET = "\033[0m"
+DIM = "\033[2m"
+
+# 10 Original Pokémon-inspired ANSI ASCII Sprites with themed welcome messages & accent colors
+POKEMON_ROSTER: list[dict[str, object]] = [
+    {
+        "name": "Gengar",
+        "accent": (141, 35),
+        "secondary": (177, 95),
+        "message": "A wild Gengar emerged from the Obsidian shadows!",
+        "art": [
+            "    /\\       /\\    ",
+            "   /  \\_____/  \\   ",
+            "  /  _  ___  _  \\  ",
+            " |  /o\\/   \\/o\\  | ",
+            " |    _______    | ",
+            " |   |_|_|_|_|   | ",
+            "  \\             /  ",
+            "   \\___/   \\___/   ",
+        ],
+    },
+    {
+        "name": "Umbreon",
+        "accent": (51, 36),
+        "secondary": (141, 35),
+        "message": "Umbreon's cyan rings illuminate your GanOS Obsidian shell!",
+        "art": [
+            "   /\\         /\\   ",
+            "  /o \\       / o\\  ",
+            "  \\   \\_____/   /  ",
+            "   \\  ( o )    /   ",
+            "    | *     * |    ",
+            "    |   ___   |    ",
+            "   /  (  o  )  \\   ",
+            "  /__/       \\__\\  ",
+        ],
+    },
+    {
+        "name": "Espeon",
+        "accent": (183, 95),
+        "secondary": (141, 35),
+        "message": "Espeon senses clean code ahead in GanOS 27.0.0!",
+        "art": [
+            "   /\\         /\\   ",
+            "  /  \\_______/  \\  ",
+            "  \\   \\  *  /   /  ",
+            "   \\  ^  v  ^  /   ",
+            "    \\   ___   /    ",
+            "    /         \\   )",
+            "   /  /|   |\\  \\ / ",
+            "  /__/ |___| \\__/  ",
+        ],
+    },
+    {
+        "name": "Pikachu",
+        "accent": (220, 33),
+        "secondary": (51, 36),
+        "message": "Pikachu supercharged your GanOS terminal session!",
+        "art": [
+            "  |\\           /|  ",
+            "  | \\_________/ |  ",
+            "   \\           /   ",
+            "   |  (o) (o)  |   ",
+            "   | o   v   o |   ",
+            "    \\   ___   /  /|",
+            "    /  |   |  \\ / |",
+            "   /__/|___|__/\\_/ ",
+        ],
+    },
+    {
+        "name": "Eevee",
+        "accent": (180, 33),
+        "secondary": (177, 95),
+        "message": "Eevee is ready to evolve your workflow on GanOS!",
+        "art": [
+            "   /\\         /\\   ",
+            "  /  \\       /  \\  ",
+            "  \\   \\_____/   /  ",
+            "   \\  (o) (o)  /   ",
+            "   ((  ~ v ~  ))   ",
+            "  ((((       ))))  ",
+            "    \\  |   |  /    ",
+            "     \\_|___|_ /    ",
+        ],
+    },
+    {
+        "name": "Mew",
+        "accent": (218, 95),
+        "secondary": (51, 36),
+        "message": "A rare Mew drifted across GanOS Obsidian!",
+        "art": [
+            "      /\\___/\\      ",
+            "     (  o . o)   _ ",
+            "      \\  _  /   / )",
+            "      /     \\  ( ( ",
+            "     (  | |  )  \\ \\",
+            "      \\ | | /___/ /",
+            "       \\| |/_____/ ",
+            "        (_)        ",
+        ],
+    },
+    {
+        "name": "Lucario",
+        "accent": (45, 36),
+        "secondary": (141, 35),
+        "message": "Lucario's aura locked onto your Obsidian workspace!",
+        "art": [
+            "    /\\       /\\    ",
+            "   |  \\_____/  |   ",
+            "   |  [o] [o]  |   ",
+            "    \\   ===   /    ",
+            "   _/  /\\*/\\  \\_   ",
+            "  /   /  |  \\   \\  ",
+            "     /  / \\  \\     ",
+            "    /__/   \\__\\    ",
+        ],
+    },
+    {
+        "name": "Gardevoir",
+        "accent": (85, 32),
+        "secondary": (141, 35),
+        "message": "Gardevoir protects your GanOS Obsidian system!",
+        "art": [
+            "      .-----.      ",
+            "    .'  ___  '.    ",
+            "   /   (o o)   \\   ",
+            "  |     \\_/     |  ",
+            "   \\    /|\\    /   ",
+            "    '--/ | \\--'    ",
+            "      /  |  \\      ",
+            "     /___|___\\     ",
+        ],
+    },
+    {
+        "name": "Charmander",
+        "accent": (208, 31),
+        "secondary": (220, 33),
+        "message": "Charmander's flame keeps your GanOS shell warm!",
+        "art": [
+            "      .-----.      ",
+            "     / o   o \\     ",
+            "    |    v    |    ",
+            "     \\  ___  /   * ",
+            "     / |   | \\  ( )",
+            "    (  |___|  ) /  ",
+            "     \\       /_/   ",
+            "      |_| |_|      ",
+        ],
+    },
+    {
+        "name": "Squirtle",
+        "accent": (51, 36),
+        "secondary": (141, 35),
+        "message": "Squirtle synced smoothly with GanOS 27.0.0!",
+        "art": [
+            "      .-----.      ",
+            "     / o   o \\     ",
+            "    |   \\_/   |    ",
+            "    /\\_______/\\    ",
+            "   (  |=====|  )@  ",
+            "    \\ |=====| /    ",
+            "     \\_______/     ",
+            "      |_| |_|      ",
+        ],
+    },
+]
+
+OBSIDIAN_BANNER = [
+    "     .---====---.     ",
+    "   .'  .------.  '.   ",
+    "  /   /   ___  \\   \\  ",
+    " |   |   /   \\  |   | ",
+    " |   |  |  ==o  |   | ",
+    "  \\   \\  \\___/ /   /  ",
+    "   '.  '------'  .'   ",
+    "     '---====---'     ",
+]
+
+
+def load_config() -> dict[str, str]:
+    cfg = {"pokemonui": "true", "bettertmnal": "true", "effects": "true", "sysinfo": "true"}
+    xdg = os.environ.get("XDG_CONFIG_HOME")
+    user_conf = (Path(xdg) / "ganos" / "gterm.conf") if xdg else (Path.home() / ".config" / "ganos" / "gterm.conf")
+    for path in (SYSTEM_CONF, user_conf):
+        if not path.is_file():
+            continue
+        try:
+            for raw in path.read_text(encoding="utf-8", errors="ignore").splitlines():
+                line = raw.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                k, v = line.split("=", 1)
+                k, v = k.strip().lower(), v.strip().lower()
+                if k in cfg and v in ("true", "false"):
+                    cfg[k] = v
+        except OSError:
+            pass
+    return cfg
+
+
+def read_os_info() -> tuple[str, str]:
+    pretty = "GanOS 27.0.0 Obsidian (Pre-Release)"
+    edition = "Obsidian"
+    os_rel = Path("/etc/os-release")
+    if os_rel.is_file():
+        vals: dict[str, str] = {}
+        for line in os_rel.read_text(encoding="utf-8", errors="ignore").splitlines():
+            if "=" in line:
+                k, v = line.split("=", 1)
+                vals[k.strip()] = v.strip().strip('"')
+        pretty = vals.get("PRETTY_NAME", pretty)
+        edition = vals.get("VARIANT", edition)
+    return pretty, edition
+
+
+def read_uptime() -> str:
+    try:
+        secs = int(float(Path("/proc/uptime").read_text().split()[0]))
+        days, rem = divmod(secs, 86400)
+        hours, rem = divmod(rem, 3600)
+        mins = rem // 60
+        parts = []
+        if days:
+            parts.append(f"{days}d")
+        if hours:
+            parts.append(f"{hours}h")
+        parts.append(f"{mins}m")
+        return " ".join(parts)
+    except OSError:
+        return "n/a"
+
+
+def read_memory() -> str:
+    try:
+        mem: dict[str, int] = {}
+        for line in Path("/proc/meminfo").read_text().splitlines():
+            parts = line.split()
+            if len(parts) >= 2:
+                mem[parts[0].rstrip(":")] = int(parts[1])
+        total = mem.get("MemTotal", 0)
+        avail = mem.get("MemAvailable", mem.get("MemFree", 0))
+        used = max(0, total - avail)
+        return f"{used // 1024} MiB / {total // 1024} MiB"
+    except OSError:
+        return "n/a"
+
+
+def read_disk() -> str:
+    try:
+        usage = shutil.disk_usage("/")
+        used_gb = (usage.total - usage.free) / (1024 ** 3)
+        tot_gb = usage.total / (1024 ** 3)
+        pct = int(((usage.total - usage.free) / max(1, usage.total)) * 100)
+        return f"{used_gb:.1f} / {tot_gb:.1f} GiB ({pct}%)"
+    except OSError:
+        return "n/a"
+
+
+def read_local_ip() -> str:
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.settimeout(0.05)
+        try:
+            s.connect(("1.1.1.1", 80))
+            return s.getsockname()[0]
+        finally:
+            s.close()
+    except OSError:
+        return "127.0.0.1"
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(add_help=False)
+    parser.add_argument("--preview", action="store_true")
+    parser.add_argument("--pokemon", default="")
+    args, _ = parser.parse_known_args()
+
+    cfg = load_config()
+    if not args.preview and not sys.stdout.isatty():
+        return 0
+
+    purple = color_code(141, 35, bold=True)
+    cyan = color_code(51, 36, bold=True)
+    violet = color_code(177, 95)
+    white = color_code(255, 97, bold=True)
+    dim = DIM if os.environ.get("TERM", "") not in ("dumb", "") else ""
+    rst = RESET if os.environ.get("TERM", "") not in ("dumb", "") else ""
+
+    pretty, edition = read_os_info()
+    user = os.environ.get("USER") or "user"
+    host = socket.gethostname()
+    shell_name = Path(os.environ.get("SHELL", "/bin/zsh")).name
+    is_ssh = "SSH_CONNECTION" in os.environ
+    session_tag = "SSH" if is_ssh else "Local"
+
+    info_lines: list[str] = [
+        f"{purple}{user}{rst}{dim}@{rst}{cyan}{host}{rst} {dim}[{session_tag}]{rst}",
+        f"{violet}{'─' * 34}{rst}",
+        f"{cyan}OS     {rst} {white}{pretty}{rst}",
+        f"{cyan}Edition{rst} {edition} {dim}(MCrganManOS){rst}",
+        f"{cyan}Kernel {rst} {platform.release()}",
+        f"{cyan}Uptime {rst} {read_uptime()}",
+        f"{cyan}Memory {rst} {read_memory()}",
+        f"{cyan}Disk / {rst} {read_disk()}  {dim}|{rst}  {cyan}IP{rst} {read_local_ip()}  {dim}|{rst}  {cyan}Shell{rst} {shell_name}",
+    ]
+
+    use_pokemon = cfg["pokemonui"] == "true"
+    use_effects = cfg["effects"] == "true" and sys.stdout.isatty() and os.environ.get("TERM") != "dumb"
+    show_sysinfo = cfg["sysinfo"] == "true"
+
+    if use_pokemon:
+        chosen = None
+        if args.pokemon:
+            for p in POKEMON_ROSTER:
+                if str(p["name"]).lower() == args.pokemon.lower():
+                    chosen = p
+                    break
+        if chosen is None:
+            chosen = random.choice(POKEMON_ROSTER)
+
+        a256, a16 = chosen["accent"]  # type: ignore[misc]
+        s256, s16 = chosen["secondary"]  # type: ignore[misc]
+        art_c = color_code(a256, a16, bold=True)
+        msg_c = color_code(s256, s16, bold=True)
+        art_lines: list[str] = list(chosen["art"])  # type: ignore[arg-type]
+        welcome_msg = f"{msg_c}★ {chosen['message']}{rst}"
+    else:
+        art_c = purple
+        art_lines = OBSIDIAN_BANNER
+        welcome_msg = f"{purple}◆{rst} {white}Welcome to GanOS 27.0.0 Obsidian{rst} {dim}— MCrganManOS ({edition}){rst}"
+
+    safe_mode = Path("/run/ganos/safe-mode").exists()
+
+    out_lines: list[str] = ["", f"  {welcome_msg}"]
+    if safe_mode:
+        out_lines.append(f"  {color_code(214, 33, bold=True)}⚠ SAFE MODE ACTIVE — No external apps loaded{rst}")
+    out_lines.append("")
+
+    rows = max(len(art_lines), len(info_lines) if show_sysinfo else 0)
+    for i in range(rows):
+        left = f"{art_c}{art_lines[i]:<22}{rst}" if i < len(art_lines) else " " * 22
+        right = info_lines[i] if (show_sysinfo and i < len(info_lines)) else ""
+        out_lines.append(f"  {left}   {right}")
+
+    out_lines.append("")
+    out_lines.append(
+        f"  {dim}Tip: 'gterm status' • 'gterm config pokemonui true|false' • 'gterm config bettertmnal true|false' • 'gterm tmux'{rst}"
+    )
+    out_lines.append("")
+
+    for line in out_lines:
+        print(line, flush=True)
+        if use_effects:
+            time.sleep(0.008)
+
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

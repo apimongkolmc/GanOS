@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=GanOS Local Installer
+GenericName=GanOS 27.0.0 Obsidian Installer
+Keywords=ganos;obsidian;calamares;system;installer;
+TryExec=calamares
+Exec=calamares-install-ganos
+Comment=Install GanOS to your internal or external drive properly
+Icon=ganos-logo
+Terminal=false
+StartupNotify=true
+Categories=Qt;System;
+X-AppStream-Ignore=true
+X-GanOS-Installer-Version=2.0_gos27-00
+X-GanOS-Status=Pre-Release

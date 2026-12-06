@@ -1,0 +1,163 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# GanOS 27.0.0 Obsidian — Custom GRUB 2 Menu Generator
+# Produces the exact 6 GanOS Boot Experience entries on installed UEFI and Legacy BIOS systems:
+#   1. Start GanOS
+#   2. Start GanOS - SAFE MODE (No external apps)
+#   3. Device Firmware Settings
+#   4. Reboot your Device
+#   5. Power off your Device
+#   6. Boot into GanOS Recovery (Needs USB recovery drive)
+
+set -e
+
+prefix="/usr"
+exec_prefix="${prefix}"
+datarootdir="${prefix}/share"
+
+if [ -r "${datarootdir}/grub/grub-mkconfig_lib" ]; then
+    . "${datarootdir}/grub/grub-mkconfig_lib"
+else
+    exit 0
+fi
+
+# Find latest installed Linux kernel
+LINUX_LIST=""
+for f in /boot/vmlinuz-* /vmlinuz-*; do
+    if [ -f "$f" ] && grub_file_is_not_garbage "$f"; then
+        LINUX_LIST="${LINUX_LIST} $f"
+    fi
+done
+
+LATEST_LINUX="$(printf '%s\n' ${LINUX_LIST} | version_sort -r | head -n 1 || true)"
+if [ -z "${LATEST_LINUX}" ] || [ ! -f "${LATEST_LINUX}" ]; then
+    exit 0
+fi
+
+LINUX_BASENAME="$(basename "${LATEST_LINUX}")"
+LINUX_DIRNAME="$(dirname "${LATEST_LINUX}")"
+REL_LINUX="$(make_system_path_relative_to_its_root "${LATEST_LINUX}")"
+KERNEL_VER="${LINUX_BASENAME#vmlinuz-}"
+
+INITRD_FILE=""
+for candidate in \
+    "${LINUX_DIRNAME}/initrd.img-${KERNEL_VER}" \
+    "${LINUX_DIRNAME}/initramfs-${KERNEL_VER}.img" \
+    "${LINUX_DIRNAME}/initrd-${KERNEL_VER}"; do
+    if [ -f "${candidate}" ]; then
+        INITRD_FILE="$(make_system_path_relative_to_its_root "${candidate}")"
+        break
+    fi
+done
+
+if [ -n "${GRUB_DEVICE_UUID:-}" ] && [ "${GRUB_DISABLE_LINUX_UUID:-false}" != "true" ]; then
+    ROOT_ARG="root=UUID=${GRUB_DEVICE_UUID}"
+else
+    ROOT_ARG="root=${GRUB_DEVICE:-/dev/sda2}"
+fi
+
+BOOT_MODE="gui"
+if [ -f /etc/ganos/boot-mode ]; then
+    BOOT_MODE="$(tr -d '[:space:]' < /etc/ganos/boot-mode 2>/dev/null || echo gui)"
+fi
+
+if [ "${BOOT_MODE}" = "cli" ]; then
+    NORMAL_ARGS="ganos.boot=cli systemd.show_status=true loglevel=4"
+else
+    NORMAL_ARGS="${GRUB_CMDLINE_LINUX_DEFAULT:-quiet splash}"
+fi
+
+EXTRA_LINUX="${GRUB_CMDLINE_LINUX:-}"
+BOOT_PREP="$(prepare_grub_to_access_device "${GRUB_DEVICE_BOOT:-${GRUB_DEVICE}}" | sed 's/^/\t/')"
+
+cat <<EOF
+### GanOS 27.0.0 Obsidian Boot Menu ###
+
+menuentry 'Start GanOS' --class ganos --class gnu-linux --class os --hotkey=1 \$menuentry_id_option 'ganos-start' {
+	load_video
+	insmod gzio
+${BOOT_PREP}
+	echo	'Loading GanOS 27.0.0 Obsidian...'
+	linux	${REL_LINUX} ${ROOT_ARG} ro ${EXTRA_LINUX} ${NORMAL_ARGS}
+EOF
+if [ -n "${INITRD_FILE}" ]; then
+    printf '\techo\t'\''Loading initial ramdisk...'\''\n\tinitrd\t%s\n' "${INITRD_FILE}"
+fi
+cat <<EOF
+}
+
+menuentry 'Start GanOS - SAFE MODE  (No external apps)' --class ganos-safe --class recovery --hotkey=2 \$menuentry_id_option 'ganos-safe-mode' {
+	load_video
+	insmod gzio
+${BOOT_PREP}
+	echo	'Loading GanOS 27.0.0 Obsidian — SAFE MODE (No external apps)...'
+	linux	${REL_LINUX} ${ROOT_ARG} ro ${EXTRA_LINUX} ganos.safemode=1 ganos.boot=cli systemd.show_status=true nomodeset
+EOF
+if [ -n "${INITRD_FILE}" ]; then
+    printf '\techo\t'\''Loading initial ramdisk...'\''\n\tinitrd\t%s\n' "${INITRD_FILE}"
+fi
+cat <<'EOF'
+}
+
+menuentry 'Device Firmware Settings' --class firmware --hotkey=3 $menuentry_id_option 'ganos-firmware' {
+	if [ "${grub_platform}" = "efi" ]; then
+		fwsetup
+	else
+		echo "Legacy BIOS detected: GRUB cannot invoke BIOS Setup directly on Legacy BIOS."
+		echo "Reboot and press your system firmware key (F2 / Del / F10 / F12) during POST."
+		echo ""
+		echo "Press any key to return to the GanOS Boot Menu..."
+		read
+	fi
+}
+
+menuentry 'Reboot your Device' --class restart --hotkey=4 $menuentry_id_option 'ganos-reboot' {
+	echo 'Rebooting device...'
+	reboot
+}
+
+menuentry 'Power off your Device' --class shutdown --hotkey=5 $menuentry_id_option 'ganos-poweroff' {
+	echo 'Powering off device...'
+	halt
+}
+
+menuentry 'Boot into GanOS Recovery (Needs USB recovery drive)' --class recovery --hotkey=6 $menuentry_id_option 'ganos-usb-recovery' {
+	insmod part_gpt
+	insmod part_msdos
+	insmod fat
+	insmod ext2
+	insmod iso9660
+	insmod search_label
+	insmod search_fs_file
+	echo 'Searching for GanOS USB Recovery drive (label: GANOS_RECOVERY)...'
+	if search --no-floppy --set=recdev --label GANOS_RECOVERY; then
+		echo "Found GanOS Recovery drive on (${recdev})."
+		set root=(${recdev})
+		if [ -f /boot/ganos-recovery/grub.cfg ]; then
+			configfile /boot/ganos-recovery/grub.cfg
+		elif [ -f /boot/grub/grub.cfg ]; then
+			configfile /boot/grub/grub.cfg
+		elif [ -f /live/vmlinuz ]; then
+			linux /live/vmlinuz boot=live components ganos.recovery=1 ganos.boot=cli systemd.show_status=true
+			if [ -f /live/initrd.img ]; then
+				initrd /live/initrd.img
+			fi
+		else
+			echo "Recovery drive found on (${recdev}), but no bootable GanOS recovery image was located."
+			echo "Press any key to return to the GanOS Boot Menu..."
+			read
+		fi
+	elif search --no-floppy --set=recdev --file /boot/ganos-recovery/grub.cfg; then
+		set root=(${recdev})
+		configfile /boot/ganos-recovery/grub.cfg
+	else
+		echo ''
+		echo 'No GanOS Recovery USB drive detected.'
+		echo 'Please insert a USB drive labeled GANOS_RECOVERY containing a GanOS recovery image,'
+		echo 'then select this option again.'
+		echo ''
+		echo 'Press any key to return to the GanOS Boot Menu...'
+		read
+	fi
+}
+EOF

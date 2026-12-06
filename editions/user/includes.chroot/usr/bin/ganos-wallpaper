@@ -1,0 +1,185 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""
+ganos-wallpaper — GanOS 27.0.0 Obsidian Wallpaper & Animation Controller
+Manages GanOS Obsidian static wallpapers, animated wallpapers, the Agnes Tachyon
+dance desktop wallpaper option, KDE wallpapers, static fallbacks, and the
+Disable Animations setting.
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+WP_ROOT = Path("/usr/share/wallpapers")
+SYS_CONF = Path("/etc/ganos/wallpaper.conf")
+
+CATALOG: dict[str, dict[str, str]] = {
+    "GanOS-Obsidian-Branded": {
+        "type": "static",
+        "path": str(WP_ROOT / "GanOS-Obsidian-Branded" / "contents" / "images" / "1920x1080.png"),
+        "fallback": str(WP_ROOT / "GanOS-Obsidian-Branded" / "contents" / "images" / "1920x1080.png"),
+        "desc": "GanOS Obsidian Branded (Static 1080p)",
+    },
+    "GanOS-Obsidian-NoBranding": {
+        "type": "static",
+        "path": str(WP_ROOT / "GanOS-Obsidian-NoBranding" / "contents" / "images" / "1920x1080.png"),
+        "fallback": str(WP_ROOT / "GanOS-Obsidian-NoBranding" / "contents" / "images" / "1920x1080.png"),
+        "desc": "GanOS Obsidian No-Branding (Static 1080p)",
+    },
+    "GanOS-Obsidian-Branded-Animated": {
+        "type": "animated",
+        "path": str(WP_ROOT / "GanOS-Obsidian-Branded-Animated" / "contents" / "images" / "1280x720.gif"),
+        "fallback": str(WP_ROOT / "GanOS-Obsidian-Branded-Animated" / "contents" / "images" / "static-fallback.png"),
+        "desc": "GanOS Obsidian Branded (Animated Desktop Wallpaper)",
+    },
+    "GanOS-Obsidian-NoBranding-Animated": {
+        "type": "animated",
+        "path": str(WP_ROOT / "GanOS-Obsidian-NoBranding-Animated" / "contents" / "images" / "1280x720.gif"),
+        "fallback": str(WP_ROOT / "GanOS-Obsidian-NoBranding-Animated" / "contents" / "images" / "static-fallback.png"),
+        "desc": "GanOS Obsidian No-Branding (Animated Desktop Wallpaper)",
+    },
+    "GanOS-AgnesTachyon-Dance": {
+        "type": "animated",
+        "path": str(WP_ROOT / "GanOS-AgnesTachyon-Dance" / "contents" / "images" / "1280x720.gif"),
+        "fallback": str(WP_ROOT / "GanOS-AgnesTachyon-Dance" / "contents" / "images" / "static-fallback.png"),
+        "desc": "Agnes Tachyon Dance (Desktop Wallpaper Option Only)",
+    },
+}
+
+
+def user_conf() -> Path:
+    xdg = os.environ.get("XDG_CONFIG_HOME")
+    return (Path(xdg) / "ganos" / "wallpaper.conf") if xdg else (Path.home() / ".config" / "ganos" / "wallpaper.conf")
+
+
+def load_conf() -> dict[str, str]:
+    cfg = {"animations": "true", "wallpaper": "GanOS-Obsidian-Branded"}
+    for p in (SYS_CONF, user_conf()):
+        if not p.is_file():
+            continue
+        for raw in p.read_text(encoding="utf-8", errors="ignore").splitlines():
+            line = raw.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            k, v = [x.strip() for x in line.split("=", 1)]
+            if k in cfg:
+                cfg[k] = v
+    return cfg
+
+
+def save_user_conf(cfg: dict[str, str]) -> None:
+    p = user_conf()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(
+        "# GanOS Wallpaper User Configuration\n"
+        f"animations={cfg['animations']}\n"
+        f"wallpaper={cfg['wallpaper']}\n",
+        encoding="utf-8",
+    )
+
+
+def apply_plasma_wallpaper(image_path: str) -> None:
+    tool = shutil.which("plasma-apply-wallpaperimage")
+    if tool and (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+        subprocess.run([tool, image_path], check=False)
+
+
+def resolve_image(name: str, animations_enabled: bool) -> str:
+    entry = CATALOG.get(name)
+    if not entry:
+        return CATALOG["GanOS-Obsidian-Branded"]["path"]
+    if entry["type"] == "animated" and not animations_enabled:
+        return entry["fallback"]
+    return entry["path"]
+
+
+def usage() -> None:
+    print(
+        """GanOS Wallpaper & Animation Controller (ganos-wallpaper)
+
+Usage:
+  ganos-wallpaper list                     List installed GanOS & KDE wallpapers
+  ganos-wallpaper status                   Show active wallpaper & animation setting
+  ganos-wallpaper set <name>               Apply a GanOS desktop wallpaper
+  ganos-wallpaper animations <on|off>      Enable or disable animated desktop wallpapers
+                                           ('off' switches to static fallback immediately)
+  ganos-wallpaper set-agnes <file.gif>     Replace the Agnes Tachyon dance desktop GIF with a custom file"""
+    )
+
+
+def main(argv: list[str]) -> int:
+    if not argv or argv[0] in ("-h", "--help", "help"):
+        usage()
+        return 0
+
+    cmd = argv[0].lower()
+    cfg = load_conf()
+
+    if cmd == "list":
+        print("GanOS 27.0.0 Obsidian Desktop Wallpapers:")
+        for k, meta in CATALOG.items():
+            mark = "*" if cfg["wallpaper"] == k else " "
+            print(f"  {mark} {k:<36} [{meta['type']:<8}]  {meta['desc']}")
+        kde_wps = sorted(p.name for p in WP_ROOT.iterdir() if p.is_dir() and p.name not in CATALOG) if WP_ROOT.exists() else []
+        if kde_wps:
+            print("\nKDE Wallpapers:")
+            for k in kde_wps:
+                print(f"    {k}")
+        return 0
+
+    if cmd == "status":
+        anim = cfg["animations"] == "true"
+        active_file = resolve_image(cfg["wallpaper"], anim)
+        print(f"Wallpaper  : {cfg['wallpaper']}")
+        print(f"Animations : {'enabled' if anim else 'disabled (using static fallback)'}")
+        print(f"Active File: {active_file}")
+        return 0
+
+    if cmd == "animations":
+        if len(argv) != 2 or argv[1].lower() not in ("on", "off", "true", "false"):
+            print("Usage: ganos-wallpaper animations <on|off>", file=sys.stderr)
+            return 2
+        enabled = argv[1].lower() in ("on", "true")
+        cfg["animations"] = "true" if enabled else "false"
+        save_user_conf(cfg)
+        target = resolve_image(cfg["wallpaper"], enabled)
+        apply_plasma_wallpaper(target)
+        print(f"[ganos-wallpaper] Desktop wallpaper animations {'enabled' if enabled else 'disabled (static fallback applied)'}: {target}")
+        return 0
+
+    if cmd == "set":
+        if len(argv) != 2 or argv[1] not in CATALOG:
+            print("Error: specify a valid GanOS wallpaper name. Run 'ganos-wallpaper list'.", file=sys.stderr)
+            return 2
+        cfg["wallpaper"] = argv[1]
+        save_user_conf(cfg)
+        target = resolve_image(cfg["wallpaper"], cfg["animations"] == "true")
+        apply_plasma_wallpaper(target)
+        print(f"[ganos-wallpaper] Applied {cfg['wallpaper']} -> {target}")
+        return 0
+
+    if cmd == "set-agnes":
+        if len(argv) != 2 or not Path(argv[1]).is_file():
+            print("Usage: ganos-wallpaper set-agnes /path/to/agnes-dance.gif", file=sys.stderr)
+            return 2
+        dest = Path.home() / ".local" / "share" / "wallpapers" / "GanOS-AgnesTachyon-Dance" / "contents" / "images"
+        dest.mkdir(parents=True, exist_ok=True)
+        out_gif = dest / "1280x720.gif"
+        shutil.copy2(argv[1], out_gif)
+        if cfg["animations"] == "true":
+            apply_plasma_wallpaper(str(out_gif))
+        print(f"[ganos-wallpaper] Installed custom Agnes Tachyon desktop GIF to {out_gif}")
+        return 0
+
+    print(f"Unknown command: {cmd}", file=sys.stderr)
+    usage()
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

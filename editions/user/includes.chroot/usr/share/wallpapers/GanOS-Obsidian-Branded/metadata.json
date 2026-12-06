@@ -1,0 +1,12 @@
+{
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "MCrganMan / GanOS Project"
+            }
+        ],
+        "Id": "GanOS-Obsidian-Branded",
+        "License": "GPL-3.0-or-later",
+        "Name": "GanOS Obsidian (Branded)"
+    }
+}

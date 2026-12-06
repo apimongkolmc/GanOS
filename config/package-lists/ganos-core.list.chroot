@@ -1,5 +1,6 @@
-# GanOS Core System, Hardware Firmware, Audio (PipeWire), and Networking
+# GanOS 27.0.0 Obsidian — Shared Core System, Bootloader, Firmware & GanOS Terminal
 # SPDX-License-Identifier: GPL-3.0-or-later
+# Included in BOTH GanOS User Edition and GanOS Server Edition.
 
 # Debian Live subsystem & init
 live-boot
@@ -7,27 +8,37 @@ live-config
 live-config-systemd
 systemd-sysv
 dbus
-polkitd
-accountsservice
 sudo
 locales
 keyboard-configuration
 console-setup
 
-# Networking & Bluetooth stack
-network-manager
-wpasupplicant
-wireless-regdb
-rfkill
+# Bootloader: GRUB 2 (UEFI + Legacy BIOS + Secure Boot)
+grub-common
+grub2-common
+grub-pc-bin
+grub-efi-amd64-bin
+grub-efi-ia32-bin
+grub-efi-amd64-signed
+shim-signed
+efibootmgr
+os-prober
+mtools
+xorriso
+fonts-dejavu-core
 
-# Audio stack (PipeWire + WirePlumber)
-pipewire
-pipewire-pulse
-pipewire-alsa
-wireplumber
-alsa-utils
+# Storage, Encryption & Filesystem Utilities
+cryptsetup
+cryptsetup-initramfs
+keyutils
+lvm2
+rsync
+squashfs-tools
+dosfstools
+btrfs-progs
+e2fsprogs
 
-# Hardware Firmware & CPU Microcode (official Debian non-free-firmware)
+# Hardware Firmware & CPU Microcode (official Debian 14 non-free-firmware)
 firmware-linux
 firmware-linux-nonfree
 firmware-misc-nonfree
@@ -41,21 +52,22 @@ firmware-intel-graphics
 firmware-intel-sound
 firmware-nvidia-graphics
 firmware-sof-signed
-bluez-firmware
 intel-microcode
 amd64-microcode
 
-# Filesystems, Disks, Power & Essential CLI utilities
+# GanOS Terminal Stack (Works identically on Desktop, Server TTY, and headless SSH)
+zsh
+zsh-syntax-highlighting
+zsh-autosuggestions
+tmux
+fzf
+fastfetch
+bash-completion
+
+# Essential CLI Utilities
 ca-certificates
 curl
 wget
-bash-completion
 less
 nano
-udisks2
-upower
-power-profiles-daemon
-ntfs-3g
-exfatprogs
-dosfstools
-btrfs-progs
+python3

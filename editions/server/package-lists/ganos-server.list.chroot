@@ -1,0 +1,33 @@
+# GanOS 27.0.0 Obsidian — Server Edition Packages (Strictly Headless & Lightweight)
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# NO desktop environment, NO X11/Wayland, NO Calamares, NO optional components
+# preinstalled. Optional server roles (Samba, FileZilla Server, Xfce, FreeRADIUS,
+# Ollama, Node.js, Vite, React, AdGuard Home) are installed ONLY when selected
+# inside Gan-Cinst (/usr/sbin/gan-cinst).
+
+# Required Core Server Services & Editors
+openssh-server
+nano
+vim
+docker.io
+docker-cli
+docker-compose
+
+# Gan-Cinst (GanOS Custom Installer) Runtime & Disk Provisioning
+python3-rich
+dialog
+parted
+gdisk
+xfsprogs
+
+# Lightweight Server Networking, Security & Administration
+iproute2
+iputils-ping
+dnsutils
+ufw
+htop
+git
+jq
+systemd-timesyncd
+network-manager

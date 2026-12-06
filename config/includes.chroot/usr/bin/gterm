@@ -1,0 +1,260 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""
+gterm — GanOS Terminal Configuration & Workspace Utility
+Works identically on GanOS User Edition, GanOS Server Edition, and SSH sessions.
+
+Configuration commands:
+  gterm config pokemonui true|false       (Per-user override)
+  sudo gterm config pokemonui true|false  (System-wide default)
+  gterm config bettertmnal true|false     (Per-user override)
+  sudo gterm config bettertmnal true|false (System-wide default)
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+SYSTEM_CONF = Path("/etc/ganos/gterm.conf")
+VALID_KEYS = ("pokemonui", "bettertmnal", "effects", "sysinfo")
+DEFAULTS = {
+    "pokemonui": "true",
+    "bettertmnal": "true",
+    "effects": "true",
+    "sysinfo": "true",
+}
+
+
+def user_conf_path() -> Path:
+    xdg = os.environ.get("XDG_CONFIG_HOME")
+    if xdg:
+        return Path(xdg) / "ganos" / "gterm.conf"
+    return Path.home() / ".config" / "ganos" / "gterm.conf"
+
+
+def parse_conf(path: Path) -> dict[str, str]:
+    data: dict[str, str] = {}
+    if not path.is_file():
+        return data
+    try:
+        for raw in path.read_text(encoding="utf-8", errors="ignore").splitlines():
+            line = raw.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            k, v = line.split("=", 1)
+            k = k.strip().lower()
+            v = v.strip().lower()
+            if k in VALID_KEYS and v in ("true", "false"):
+                data[k] = v
+    except OSError:
+        pass
+    return data
+
+
+def write_conf(path: Path, data: dict[str, str], is_system: bool) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    header = (
+        "# GanOS Terminal (gterm) — System-Wide Default Configuration\n"
+        "# Managed via: sudo gterm config <key> <true|false>\n"
+        if is_system
+        else "# GanOS Terminal (gterm) — User Configuration Override\n"
+        "# Managed via: gterm config <key> <true|false>\n"
+    )
+    lines = [header]
+    for k in VALID_KEYS:
+        if k in data:
+            lines.append(f"{k}={data[k]}\n")
+    path.write_text("".join(lines), encoding="utf-8")
+
+
+def effective_config() -> tuple[dict[str, str], dict[str, str], dict[str, str]]:
+    sys_cfg = parse_conf(SYSTEM_CONF)
+    usr_cfg = parse_conf(user_conf_path())
+    eff = dict(DEFAULTS)
+    eff.update(sys_cfg)
+    eff.update(usr_cfg)
+    return eff, sys_cfg, usr_cfg
+
+
+def usage() -> None:
+    print(
+        """GanOS Terminal (gterm) — GanOS 27.0.0 Obsidian
+
+Usage:
+  gterm config pokemonui <true|false>       Toggle Pokémon UI (current user)
+  sudo gterm config pokemonui <true|false>  Toggle Pokémon UI (system-wide default)
+  gterm config bettertmnal <true|false>     Toggle GanOS Prompt (current user)
+  sudo gterm config bettertmnal <true|false> Toggle GanOS Prompt (system-wide default)
+  gterm config effects <true|false>         Toggle startup visual effects
+  gterm config sysinfo <true|false>         Toggle system information panel
+  gterm status                              Show effective & layered configuration
+  gterm preview [pokemon_name]              Preview welcome screen & prompt
+  gterm reset [--system|--user]             Reset overrides to defaults
+  gterm tmux                                Launch FluxLinux-inspired Obsidian tmux workspace
+  gterm get <key>                           Print effective value for shell hooks
+
+Notes:
+  - User configuration (~/.config/ganos/gterm.conf) always overrides /etc/ganos/gterm.conf.
+  - 'pokemonui' and 'bettertmnal' are independently configurable."""
+    )
+
+
+def cmd_config(args: list[str]) -> int:
+    scope: str | None = None
+    filtered: list[str] = []
+    for a in args:
+        if a == "--system":
+            scope = "system"
+        elif a == "--user":
+            scope = "user"
+        else:
+            filtered.append(a)
+
+    if len(filtered) != 2:
+        print("Error: expected 'gterm config <key> <true|false>'", file=sys.stderr)
+        usage()
+        return 2
+
+    key, val = filtered[0].lower(), filtered[1].lower()
+    if key not in VALID_KEYS:
+        print(f"Error: unknown setting '{key}'. Valid keys: {', '.join(VALID_KEYS)}", file=sys.stderr)
+        return 2
+    if val not in ("true", "false"):
+        print(f"Error: invalid value '{val}'. Expected 'true' or 'false'.", file=sys.stderr)
+        return 2
+
+    # When invoked via sudo (EUID == 0) and no explicit --user flag, update system-wide defaults
+    is_system = (scope == "system") or (scope is None and os.geteuid() == 0)
+    if is_system:
+        if os.geteuid() != 0:
+            print("Error: writing system-wide configuration requires root (use sudo).", file=sys.stderr)
+            return 1
+        target = SYSTEM_CONF
+        cfg = dict(DEFAULTS)
+        cfg.update(parse_conf(target))
+        cfg[key] = val
+        write_conf(target, cfg, is_system=True)
+        print(f"[gterm] System-wide default updated: {key}={val} ({target})")
+    else:
+        target = user_conf_path()
+        cfg = parse_conf(target)
+        cfg[key] = val
+        write_conf(target, cfg, is_system=False)
+        print(f"[gterm] User configuration updated: {key}={val} ({target})")
+
+    print("Open a new shell or run 'exec $SHELL' to apply immediately.")
+    return 0
+
+
+def cmd_status() -> int:
+    eff, sys_cfg, usr_cfg = effective_config()
+    p = "\033[38;5;141m"
+    c = "\033[38;5;51m"
+    d = "\033[2m"
+    b = "\033[1m"
+    r = "\033[0m"
+    print(f"{b}{p}GanOS Terminal (gterm){r} {d}— Configuration Status{r}")
+    print(f"  System config : {SYSTEM_CONF}")
+    print(f"  User config   : {user_conf_path()}")
+    print("")
+    for key in VALID_KEYS:
+        if key in usr_cfg:
+            src = f"{c}user override{r}"
+        elif key in sys_cfg:
+            src = f"{p}system default{r}"
+        else:
+            src = f"{d}built-in default{r}"
+        print(f"  {key:<13} = {b}{eff[key]:<5}{r}  ({src})")
+    return 0
+
+
+def cmd_get(args: list[str]) -> int:
+    if len(args) != 1 or args[0].lower() not in VALID_KEYS:
+        print(f"Usage: gterm get <{'|'.join(VALID_KEYS)}>", file=sys.stderr)
+        return 2
+    eff, _, _ = effective_config()
+    print(eff[args[0].lower()])
+    return 0
+
+
+def cmd_reset(args: list[str]) -> int:
+    is_system = "--system" in args or ("--user" not in args and os.geteuid() == 0)
+    if is_system:
+        if os.geteuid() != 0:
+            print("Error: resetting system-wide config requires root (use sudo).", file=sys.stderr)
+            return 1
+        write_conf(SYSTEM_CONF, dict(DEFAULTS), is_system=True)
+        print(f"[gterm] Reset system-wide defaults in {SYSTEM_CONF}")
+    else:
+        p = user_conf_path()
+        if p.exists():
+            p.unlink()
+            print(f"[gterm] Removed user overrides ({p}); now inheriting system defaults.")
+        else:
+            print("[gterm] No user overrides set; already inheriting system defaults.")
+    return 0
+
+
+def cmd_preview(args: list[str]) -> int:
+    welcome = Path("/usr/libexec/ganos-term-welcome")
+    if not welcome.exists():
+        welcome = Path(__file__).resolve().parent.parent / "libexec" / "ganos-term-welcome"
+    cmd = [sys.executable, str(welcome), "--preview"]
+    if args:
+        cmd.extend(["--pokemon", args[0]])
+    rc = subprocess.call(cmd)
+    eff, _, _ = effective_config()
+    user = os.environ.get("USER") or "user"
+    host = os.uname().nodename
+    sym = "#" if os.geteuid() == 0 else "$"
+    print("")
+    if eff["bettertmnal"] == "true":
+        print(f"\033[1;38;5;141m[GanOS]\033[0m \033[1;38;5;51m{user}@{host}\033[0m")
+        print(f"\033[1;38;5;177m{sym}\033[0m \033[2m<command>\033[0m")
+    else:
+        print(f"{user}@{host}:~{sym} <command>")
+    return rc
+
+
+def cmd_tmux() -> int:
+    tmux = shutil.which("tmux")
+    if not tmux:
+        print("Error: tmux is not installed.", file=sys.stderr)
+        return 1
+    session = "ganos"
+    has = subprocess.run([tmux, "has-session", "-t", session], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if has.returncode == 0:
+        os.execvp(tmux, [tmux, "attach-session", "-t", session])
+    os.execvp(tmux, [tmux, "new-session", "-s", session])
+    return 0
+
+
+def main(argv: list[str]) -> int:
+    if not argv or argv[0] in ("-h", "--help", "help"):
+        usage()
+        return 0
+    sub = argv[0].lower()
+    rest = argv[1:]
+    if sub == "config":
+        return cmd_config(rest)
+    if sub == "status":
+        return cmd_status()
+    if sub == "get":
+        return cmd_get(rest)
+    if sub == "reset":
+        return cmd_reset(rest)
+    if sub == "preview":
+        return cmd_preview(rest)
+    if sub == "tmux":
+        return cmd_tmux()
+    print(f"Error: unknown subcommand '{sub}'.", file=sys.stderr)
+    usage()
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

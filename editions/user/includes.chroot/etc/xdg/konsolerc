@@ -1,0 +1,7 @@
+[Desktop Entry]
+DefaultProfile=GanOS-Obsidian.profile
+
+[TabBar]
+TabBarVisibility=AlwaysShowTabBar
+NewTabButton=true
+CloseTabButton=0

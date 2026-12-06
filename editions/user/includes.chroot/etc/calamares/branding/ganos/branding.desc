@@ -1,0 +1,41 @@
+# GanOS 27.0.0 Obsidian — Calamares Branding Descriptor
+# SPDX-License-Identifier: GPL-3.0-or-later
+---
+componentName:   ganos
+welcomeStyleCalamares: true
+welcomeExpandingLogo: true
+windowExpanding: normal
+windowSize: 920px,620px
+windowPlacement: center
+
+strings:
+    productName:         GanOS
+    shortProductName:    GanOS
+    version:             27.0.0 Obsidian (Pre-Release)
+    shortVersion:        27.0.0
+    versionedName:       GanOS 27.0.0 / GanOS Obsidian (Pre-Release) — Installer 2.0_gos27-00
+    shortVersionedName:  GanOS 27.0.0 Obsidian
+    bootloaderEntryName: GanOS
+    productUrl:          https://github.com/apimongkolmc/GanOS
+    supportUrl:          https://github.com/apimongkolmc/GanOS/issues
+    knownIssuesUrl:      https://github.com/apimongkolmc/GanOS/issues
+    releaseNotesUrl:     https://github.com/apimongkolmc/GanOS/releases
+    donateUrl:           https://kde.org/community/donations/
+
+sidebar: widget
+navigation: widget
+
+images:
+    productLogo:         "ganos-logo.png"
+    productIcon:         "ganos-logo.png"
+    productWelcome:      "welcome.png"
+
+slideshow:               "show.qml"
+
+style:
+   SidebarBackground:        "#2D1B4E"
+   SidebarText:              "#EDE9FE"
+   SidebarTextCurrent:       "#FFFFFF"
+   SidebarBackgroundCurrent: "#7C3AED"
+
+slideshowAPI: 2

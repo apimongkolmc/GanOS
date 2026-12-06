@@ -27,6 +27,7 @@
 
 # Locally built .deb artifacts staged into config/packages.chroot/
 /config/packages.chroot/*.deb
+/work/
 /dist/
 /out/
 /tmp/

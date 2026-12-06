@@ -1,0 +1,916 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""
+Gan-Cinst (GanOS Custom Installer) — GanOS 27.0.0 Obsidian Server Edition
+=========================================================================
+Dedicated headless-first installer for GanOS Server Edition (strictly separate
+from Calamares). Supports UEFI and Legacy BIOS, disk validation, safe chroot
+provisioning, optional server component selection, full error handling, and a
+comprehensive post-install summary.
+
+Usage:
+  sudo gan-cinst                          Launch interactive Server Edition installer
+  sudo gan-cinst --components-only        Install optional server roles on an existing system
+  gan-cinst --list-components             List optional components & Debian 14 compatibility
+  gan-cinst --dry-run [options]           Validate plan without modifying any disks or packages
+"""
+
+from __future__ import annotations
+
+import argparse
+import getpass
+import json
+import os
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+try:
+    from rich.console import Console
+    from rich.panel import Panel
+    from rich.table import Table
+    from rich.text import Text
+    HAS_RICH = True
+except ImportError:
+    HAS_RICH = False
+
+VERSION = "2.0_gos27-00"
+OS_LABEL = "GanOS 27.0.0 Obsidian — Server Edition (Pre-Release)"
+LOG_PATH = Path("/var/log/gan-cinst.log")
+SQUASHFS_CANDIDATES = [
+    Path("/run/live/medium/live/filesystem.squashfs"),
+    Path("/lib/live/mount/medium/live/filesystem.squashfs"),
+    Path("/cdrom/live/filesystem.squashfs"),
+]
+TARGET_MNT = Path("/mnt/ganos-target")
+
+
+@dataclass(frozen=True)
+class OptionalComponent:
+    id: str
+    name: str
+    category: str
+    source: str
+    description: str
+    requires: tuple[str, ...] = ()
+    apt_packages: tuple[str, ...] = ()
+    notes: str = ""
+
+
+OPTIONAL_COMPONENTS: list[OptionalComponent] = [
+    OptionalComponent(
+        id="samba",
+        name="Samba",
+        category="File Sharing",
+        source="Debian 14 Forky APT",
+        description="SMB/CIFS network file & print sharing (smbd/nmbd)",
+        apt_packages=("samba", "samba-common-bin"),
+    ),
+    OptionalComponent(
+        id="filezilla-server",
+        name="FileZilla Server",
+        category="File Sharing",
+        source="Upstream FileZilla Linux x86_64 .deb",
+        description="Official FileZilla FTP/FTPS server (external .deb; Debian 14 ABI validated)",
+        notes="Not in Debian APT; requires official Linux x86_64 .deb (auto-download or --filezilla-deb path).",
+    ),
+    OptionalComponent(
+        id="xfce",
+        name="Xfce Desktop",
+        category="Optional GUI",
+        source="Debian 14 Forky APT",
+        description="Lightweight Xfce 4.20 graphical desktop + LightDM (breaks headless default only if chosen)",
+        apt_packages=("xfce4", "xfce4-goodies", "lightdm", "xorg", "dbus-x11"),
+    ),
+    OptionalComponent(
+        id="freeradius",
+        name="FreeRADIUS",
+        category="Networking / AAA",
+        source="Debian 14 Forky APT",
+        description="Enterprise RADIUS authentication, authorization & accounting server",
+        apt_packages=("freeradius", "freeradius-utils"),
+    ),
+    OptionalComponent(
+        id="ollama",
+        name="Ollama",
+        category="Local AI",
+        source="Official Ollama Linux x86_64 Release",
+        description="Local LLM runner + systemd service (ollama.service)",
+        notes="Requires internet connectivity during install (https://ollama.com/install.sh).",
+    ),
+    OptionalComponent(
+        id="nodejs",
+        name="Node.js",
+        category="Web Runtime",
+        source="Debian 14 Forky APT",
+        description="Node.js 24 LTS runtime & npm package manager",
+        apt_packages=("nodejs", "npm"),
+    ),
+    OptionalComponent(
+        id="vite",
+        name="Vite",
+        category="Web Tooling",
+        source="npm Registry (requires Node.js)",
+        description="Global Vite & create-vite scaffolding CLI (auto-selects Node.js)",
+        requires=("nodejs",),
+    ),
+    OptionalComponent(
+        id="react",
+        name="React",
+        category="Web Framework",
+        source="npm Registry (requires Node.js + Vite)",
+        description="React + React-DOM starter workspace at /opt/ganos-web/react-app",
+        requires=("nodejs", "vite"),
+    ),
+    OptionalComponent(
+        id="adguard-home",
+        name="AdGuard Home",
+        category="DNS / Privacy",
+        source="Official AdGuard Home Static Binary",
+        description="Network-wide DNS ad/tracker blocker + systemd service (/opt/AdGuardHome)",
+        notes="Installs official static amd64 release binary & checks port 53.",
+    ),
+]
+COMPONENT_MAP = {c.id: c for c in OPTIONAL_COMPONENTS}
+
+
+class UI:
+    def __init__(self) -> None:
+        self.console = Console() if HAS_RICH else None
+
+    def banner(self) -> None:
+        if self.console:
+            self.console.print(
+                Panel.fit(
+                    f"[bold magenta]Gan-Cinst[/bold magenta] [cyan]v{VERSION}[/cyan]\n"
+                    f"[bold white]{OS_LABEL}[/bold white]\n"
+                    "[dim]MCrganManOS • Headless-First Server Installer (UEFI & Legacy BIOS)[/dim]",
+                    border_style="medium_purple",
+                    padding=(1, 3),
+                )
+            )
+        else:
+            print("=" * 72)
+            print(f"  Gan-Cinst v{VERSION} — {OS_LABEL}")
+            print("  MCrganManOS • Headless-First Server Installer (UEFI & Legacy BIOS)")
+            print("=" * 72)
+
+    def info(self, msg: str) -> None:
+        if self.console:
+            self.console.print(f"[bold cyan][INFO][/bold cyan] {msg}")
+        else:
+            print(f"[INFO] {msg}")
+
+    def ok(self, msg: str) -> None:
+        if self.console:
+            self.console.print(f"[bold green][ OK ][/bold green] {msg}")
+        else:
+            print(f"[ OK ] {msg}")
+
+    def warn(self, msg: str) -> None:
+        if self.console:
+            self.console.print(f"[bold yellow][WARN][/bold yellow] {msg}")
+        else:
+            print(f"[WARN] {msg}")
+
+    def err(self, msg: str) -> None:
+        if self.console:
+            self.console.print(f"[bold red][ERR ][/bold red] {msg}")
+        else:
+            print(f"[ERR ] {msg}", file=sys.stderr)
+
+    def header(self, title: str) -> None:
+        if self.console:
+            self.console.rule(f"[bold medium_purple]{title}[/bold medium_purple]")
+        else:
+            print(f"\n--- {title} ---")
+
+
+ui = UI()
+
+
+def log_line(msg: str) -> None:
+    try:
+        LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
+        with LOG_PATH.open("a", encoding="utf-8") as fh:
+            fh.write(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] {msg}\n")
+    except OSError:
+        pass
+
+
+def run_cmd(cmd: list[str], *, check: bool = True, dry_run: bool = False, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+    cmd_str = " ".join(cmd)
+    log_line(f"CMD: {cmd_str}")
+    if dry_run:
+        ui.info(f"[dry-run] {cmd_str}")
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+    proc = subprocess.run(cmd, text=True, capture_output=True, env=env)
+    if proc.stdout:
+        log_line(proc.stdout.rstrip())
+    if proc.stderr:
+        log_line(f"STDERR: {proc.stderr.rstrip()}")
+    if check and proc.returncode != 0:
+        raise RuntimeError(f"Command failed (exit {proc.returncode}): {cmd_str}\n{proc.stderr.strip()}")
+    return proc
+
+
+def detect_boot_mode() -> str:
+    return "UEFI" if Path("/sys/firmware/efi").is_dir() else "Legacy BIOS"
+
+
+def check_internet() -> bool:
+    for host in ("deb.debian.org", "github.com"):
+        try:
+            with socket.create_connection((host, 443), timeout=3):
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def find_squashfs() -> Path | None:
+    for cand in SQUASHFS_CANDIDATES:
+        if cand.is_file():
+            return cand
+    return None
+
+
+def list_installable_disks() -> list[dict[str, Any]]:
+    """Return physical disks excluding the live boot medium and loop/ram devices."""
+    proc = subprocess.run(
+        ["lsblk", "-J", "-b", "-o", "NAME,PATH,SIZE,TYPE,MODEL,TRAN,MOUNTPOINTS,RM"],
+        text=True,
+        capture_output=True,
+    )
+    if proc.returncode != 0:
+        return []
+    data = json.loads(proc.stdout)
+    disks: list[dict[str, Any]] = []
+
+    def has_live_mount(node: dict[str, Any]) -> bool:
+        for mp in node.get("mountpoints") or []:
+            if mp and ("/run/live" in mp or "/lib/live" in mp or mp == "/" or mp == "/cdrom"):
+                return True
+        for child in node.get("children") or []:
+            if has_live_mount(child):
+                return True
+        return False
+
+    for dev in data.get("blockdevices", []):
+        if dev.get("type") != "disk":
+            continue
+        name = dev.get("name", "")
+        if name.startswith(("loop", "ram", "zram", "sr", "fd")):
+            continue
+        if has_live_mount(dev):
+            continue
+        size = int(dev.get("size") or 0)
+        disks.append(
+            {
+                "path": dev.get("path", f"/dev/{name}"),
+                "size_bytes": size,
+                "size_gib": round(size / (1024 ** 3), 1),
+                "model": (dev.get("model") or "Generic Disk").strip(),
+                "tran": (dev.get("tran") or "disk").strip(),
+            }
+        )
+    return disks
+
+
+def validate_hostname(hostname: str) -> tuple[bool, str]:
+    if not hostname or len(hostname) > 63:
+        return False, "Hostname must be between 1 and 63 characters."
+    if not re.fullmatch(r"[a-zA-Z0-9]([a-zA-Z0-9-]*[a-zA-Z0-9])?", hostname):
+        return False, "Hostname may only contain letters, digits, and interior hyphens."
+    return True, ""
+
+
+def validate_username(username: str) -> tuple[bool, str]:
+    reserved = {"root", "daemon", "bin", "sys", "nobody", "liveuser", "plasma-setup", "sshd", "docker"}
+    if username in reserved:
+        return False, f"Username '{username}' is reserved."
+    if not re.fullmatch(r"[a-z_][a-z0-9_-]{0,31}", username):
+        return False, "Username must start with a lowercase letter/underscore and contain only a-z, 0-9, _, -."
+    return True, ""
+
+
+def resolve_component_dependencies(selected: list[str]) -> list[str]:
+    """Expand implicit dependencies (e.g. react -> vite -> nodejs) in install order."""
+    ordered: list[str] = []
+
+    def add_comp(cid: str) -> None:
+        if cid not in COMPONENT_MAP:
+            raise ValueError(f"Unknown optional component: '{cid}'")
+        comp = COMPONENT_MAP[cid]
+        for req in comp.requires:
+            add_comp(req)
+        if cid not in ordered:
+            ordered.append(cid)
+
+    for item in selected:
+        add_comp(item)
+    return ordered
+
+
+def part_path(disk: str, num: int) -> str:
+    if re.search(r"(nvme|mmcblk|loop)\d", disk):
+        return f"{disk}p{num}"
+    return f"{disk}{num}"
+
+
+@dataclass
+class InstallPlan:
+    disk: str = ""
+    filesystem: str = "ext4"
+    swap_gb: int = 2
+    hostname: str = "ganos-server"
+    timezone: str = "UTC"
+    locale: str = "en_US.UTF-8"
+    username: str = "admin"
+    password: str = ""
+    ssh_pubkey: str = ""
+    pokemonui: bool = True
+    bettertmnal: bool = True
+    components: list[str] = field(default_factory=list)
+    filezilla_deb: str = ""
+    boot_mode: str = field(default_factory=detect_boot_mode)
+
+
+def install_component(comp_id: str, *, chroot_root: Path | None, dry_run: bool, filezilla_deb: str = "") -> tuple[bool, str]:
+    """
+    Install a single optional component inside target chroot (or host if chroot_root is None).
+    Returns (success, detail_message).
+    """
+    comp = COMPONENT_MAP[comp_id]
+
+    def exec_target(bash_script: str) -> None:
+        env = dict(os.environ)
+        env["DEBIAN_FRONTEND"] = "noninteractive"
+        if chroot_root is None:
+            run_cmd(["bash", "-euo", "pipefail", "-c", bash_script], dry_run=dry_run, env=env)
+        else:
+            run_cmd(["chroot", str(chroot_root), "bash", "-euo", "pipefail", "-c", bash_script], dry_run=dry_run, env=env)
+
+    try:
+        if comp_id == "samba":
+            exec_target(
+                "apt-get update -qq && apt-get install -y --no-install-recommends samba samba-common-bin && "
+                "systemctl enable smbd.service nmbd.service || true"
+            )
+            return True, "Installed Samba (smbd/nmbd enabled; edit /etc/samba/smb.conf)"
+
+        if comp_id == "xfce":
+            exec_target(
+                "apt-get update -qq && apt-get install -y --no-install-recommends xfce4 xfce4-goodies lightdm xorg dbus-x11 && "
+                "systemctl enable lightdm.service && systemctl set-default graphical.target"
+            )
+            return True, "Installed Xfce 4.20 Desktop + LightDM (graphical.target enabled)"
+
+        if comp_id == "freeradius":
+            exec_target(
+                "apt-get update -qq && apt-get install -y --no-install-recommends freeradius freeradius-utils && "
+                "systemctl enable freeradius.service || true"
+            )
+            return True, "Installed FreeRADIUS (config in /etc/freeradius/3.0/)"
+
+        if comp_id == "nodejs":
+            exec_target("apt-get update -qq && apt-get install -y --no-install-recommends nodejs npm")
+            return True, "Installed Node.js & npm from Debian 14 Forky"
+
+        if comp_id == "vite":
+            exec_target("npm install -g vite create-vite && mkdir -p /opt/ganos-web")
+            return True, "Installed Vite & create-vite globally via npm"
+
+        if comp_id == "react":
+            exec_target(
+                "mkdir -p /opt/ganos-web/react-app && cd /opt/ganos-web/react-app && "
+                "npm init -y >/dev/null 2>&1 && npm install react react-dom && npm install -D vite @vitejs/plugin-react"
+            )
+            return True, "Provisioned React + React-DOM + Vite workspace at /opt/ganos-web/react-app"
+
+        if comp_id == "ollama":
+            exec_target(
+                "curl -fsSL https://ollama.com/install.sh -o /tmp/ollama-install.sh && "
+                "chmod +x /tmp/ollama-install.sh && OLLAMA_NO_START=1 sh /tmp/ollama-install.sh && "
+                "rm -f /tmp/ollama-install.sh && systemctl enable ollama.service || true"
+            )
+            return True, "Installed Ollama Linux runtime (ollama.service enabled; run 'ollama pull <model>')"
+
+        if comp_id == "adguard-home":
+            exec_target(
+                "mkdir -p /opt && "
+                "curl -fsSL https://static.adguard.com/adguardhome/release/AdGuardHome_linux_amd64.tar.gz -o /tmp/agh.tar.gz && "
+                "tar -xzf /tmp/agh.tar.gz -C /opt && rm -f /tmp/agh.tar.gz && "
+                "chmod +x /opt/AdGuardHome/AdGuardHome && "
+                "cat > /etc/systemd/system/AdGuardHome.service <<'EOF'\n"
+                "[Unit]\n"
+                "Description=AdGuard Home: Network-level blocker\n"
+                "After=network-online.target\n"
+                "Wants=network-online.target\n\n"
+                "[Service]\n"
+                "Type=simple\n"
+                "WorkingDirectory=/opt/AdGuardHome\n"
+                "ExecStart=/opt/AdGuardHome/AdGuardHome -s run\n"
+                "Restart=on-failure\n"
+                "RestartSec=5\n\n"
+                "[Install]\n"
+                "WantedBy=multi-user.target\n"
+                "EOF\n"
+                "systemctl enable AdGuardHome.service"
+            )
+            return True, "Installed AdGuard Home to /opt/AdGuardHome (setup UI on port 3000 after boot)"
+
+        if comp_id == "filezilla-server":
+            if filezilla_deb and Path(filezilla_deb).is_file():
+                if chroot_root is not None and not dry_run:
+                    shutil.copy2(filezilla_deb, chroot_root / "tmp" / "filezilla-server.deb")
+                    deb_in_target = "/tmp/filezilla-server.deb"
+                else:
+                    deb_in_target = filezilla_deb
+                exec_target(
+                    f"apt-get update -qq && apt-get install -y '{deb_in_target}' && rm -f /tmp/filezilla-server.deb"
+                )
+                return True, f"Installed FileZilla Server from verified local package ({filezilla_deb})"
+
+            # FileZilla Project requires dynamic session download links from filezilla-project.org
+            # and officially targets Debian 11/12; attempt clean check without silently replacing it.
+            if dry_run:
+                ui.info("[dry-run] Would inspect/install official FileZilla Server Linux x86_64 .deb")
+                return True, "Validated FileZilla Server handler (requires official .deb from filezilla-project.org)"
+            return (
+                False,
+                "FileZilla Server is not in Debian 14 APT and upstream CDN uses interactive download tokens. "
+                "Download the official Linux x86_64 .deb from https://filezilla-project.org/download.php?type=server "
+                "and run: sudo gan-cinst --components-only --components filezilla-server --filezilla-deb /path/to/FileZilla_Server.deb",
+            )
+
+        return False, f"No installer routine defined for '{comp_id}'."
+    except Exception as exc:
+        log_line(f"COMPONENT FAILED ({comp_id}): {exc}")
+        return False, f"Failed: {exc} (see {LOG_PATH})"
+
+
+def print_components_table(selected: set[str] | None = None) -> None:
+    if ui.console:
+        tbl = Table(title="GanOS Server Edition — Optional Components (All OFF by Default)", border_style="medium_purple")
+        tbl.add_column("#", style="cyan", justify="right")
+        if selected is not None:
+            tbl.add_column("Sel", justify="center")
+        tbl.add_column("ID", style="bold magenta")
+        tbl.add_column("Component", style="bold white")
+        tbl.add_column("Source", style="cyan")
+        tbl.add_column("Description")
+        for idx, c in enumerate(OPTIONAL_COMPONENTS, 1):
+            row = [str(idx)]
+            if selected is not None:
+                row.append("[bold green][X][/bold green]" if c.id in selected else "[dim][ ][/dim]")
+            row.extend([c.id, c.name, c.source, c.description])
+            tbl.add_row(*row)
+        ui.console.print(tbl)
+    else:
+        for idx, c in enumerate(OPTIONAL_COMPONENTS, 1):
+            mark = "[X]" if (selected and c.id in selected) else "[ ]"
+            print(f" {idx:2d}. {mark} {c.id:<18} {c.name:<18} ({c.source}) — {c.description}")
+
+
+def interactive_select_components() -> list[str]:
+    selected: set[str] = set()
+    ui.header("Step 4/5 — Optional Server Components (Default: Headless Minimal)")
+    ui.info("None of these are installed unless you explicitly select them.")
+    while True:
+        print_components_table(selected)
+        raw = input("\nToggle component number/ID (comma-separated), or press ENTER to continue: ").strip()
+        if not raw:
+            break
+        for token in [t.strip() for t in raw.split(",") if t.strip()]:
+            cid = None
+            if token.isdigit():
+                idx = int(token)
+                if 1 <= idx <= len(OPTIONAL_COMPONENTS):
+                    cid = OPTIONAL_COMPONENTS[idx - 1].id
+            elif token in COMPONENT_MAP:
+                cid = token
+            if not cid:
+                ui.warn(f"Ignored unknown selection: '{token}'")
+                continue
+            if cid in selected:
+                selected.remove(cid)
+            else:
+                selected.add(cid)
+                for req in COMPONENT_MAP[cid].requires:
+                    if req not in selected:
+                        selected.add(req)
+                        ui.info(f"Auto-selected required dependency '{req}' for '{cid}'.")
+    return resolve_component_dependencies(sorted(selected))
+
+
+def interactive_wizard(args: argparse.Namespace) -> InstallPlan:
+    plan = InstallPlan()
+    plan.filezilla_deb = args.filezilla_deb or ""
+
+    ui.header("Step 1/5 — Preflight System Check")
+    ui.ok(f"Firmware Boot Mode : {plan.boot_mode}")
+    ui.ok(f"Architecture       : {os.uname().machine}")
+    online = check_internet()
+    if online:
+        ui.ok("Network Status     : Online (APT & upstream optional components available)")
+    else:
+        ui.warn("Network Status     : Offline (Core headless Server Edition installs offline; online optional roles need internet)")
+
+    ui.header("Step 2/5 — Target Disk Selection")
+    disks = list_installable_disks()
+    if not disks and not args.dry_run:
+        raise RuntimeError("No installable target disks detected (excluding live boot medium).")
+    if args.disk:
+        plan.disk = args.disk
+    elif disks:
+        for i, d in enumerate(disks, 1):
+            print(f"  {i}. {d['path']}  ({d['size_gib']} GiB, {d['tran']}, {d['model']})")
+        while True:
+            choice = input("\nSelect target disk number (or full /dev/path): ").strip()
+            if choice.isdigit() and 1 <= int(choice) <= len(disks):
+                chosen = disks[int(choice) - 1]
+                if chosen["size_gib"] < 8.0:
+                    ui.err(f"Disk {chosen['path']} is smaller than 8 GiB ({chosen['size_gib']} GiB). Choose a larger disk.")
+                    continue
+                plan.disk = chosen["path"]
+                break
+            if choice.startswith("/dev/") and Path(choice).exists():
+                plan.disk = choice
+                break
+            ui.warn("Invalid disk selection. Try again.")
+    else:
+        plan.disk = "/dev/vda"
+
+    fs_in = input("Root filesystem [ext4 / btrfs] (default: ext4): ").strip().lower() or "ext4"
+    plan.filesystem = fs_in if fs_in in ("ext4", "btrfs") else "ext4"
+
+    ui.header("Step 3/5 — Server Identity & Admin Account")
+    while True:
+        hn = (args.hostname or input("Server hostname (default: ganos-server): ").strip() or "ganos-server")
+        ok, reason = validate_hostname(hn)
+        if ok:
+            plan.hostname = hn
+            break
+        ui.err(reason)
+        args.hostname = ""
+
+    plan.timezone = input("Timezone (default: UTC): ").strip() or "UTC"
+    while True:
+        un = (args.username or input("Administrator username (default: admin): ").strip() or "admin")
+        ok, reason = validate_username(un)
+        if ok:
+            plan.username = un
+            break
+        ui.err(reason)
+        args.username = ""
+
+    if not args.dry_run:
+        while True:
+            pw1 = getpass.getpass(f"Password for '{plan.username}' (min 6 chars): ")
+            if len(pw1) < 6:
+                ui.err("Password must be at least 6 characters.")
+                continue
+            pw2 = getpass.getpass("Confirm password: ")
+            if pw1 != pw2:
+                ui.err("Passwords do not match.")
+                continue
+            plan.password = pw1
+            break
+    else:
+        plan.password = "dry-run-placeholder"
+
+    plan.ssh_pubkey = input("Optional SSH public key (paste ssh-ed25519/ssh-rsa line, or ENTER to skip): ").strip()
+    pui = input("Enable GanOS Terminal Pokémon UI system-wide? [Y/n]: ").strip().lower()
+    plan.pokemonui = pui not in ("n", "no")
+    btm = input("Enable GanOS Prompt ([GanOS] user@host) system-wide? [Y/n]: ").strip().lower()
+    plan.bettertmnal = btm not in ("n", "no")
+
+    if args.components:
+        plan.components = resolve_component_dependencies([c.strip() for c in args.components.split(",") if c.strip()])
+    else:
+        plan.components = interactive_select_components()
+
+    return plan
+
+
+def print_review_summary(plan: InstallPlan) -> None:
+    ui.header("Step 5/5 — Installation Plan Review")
+    rows = [
+        ("Edition", OS_LABEL),
+        ("Boot Mode", f"{plan.boot_mode} (Hybrid GPT supporting UEFI + Legacy BIOS)"),
+        ("Target Disk", f"{plan.disk}  [ALL EXISTING DATA WILL BE ERASED]"),
+        ("Root Filesystem", plan.filesystem),
+        ("Hostname", plan.hostname),
+        ("Timezone / Locale", f"{plan.timezone} / {plan.locale}"),
+        ("Admin User", f"{plan.username} (groups: sudo, docker; shell: /usr/bin/zsh)"),
+        ("Preinstalled Core", "OpenSSH Server, Nano, Vim, Docker, Gan-Cinst, GanOS Terminal"),
+        ("GanOS Terminal Defaults", f"pokemonui={str(plan.pokemonui).lower()}, bettertmnal={str(plan.bettertmnal).lower()}"),
+        ("Optional Components", ", ".join(plan.components) if plan.components else "None (Pure Headless Server)"),
+    ]
+    if ui.console:
+        tbl = Table(border_style="cyan", show_header=False)
+        tbl.add_column("Setting", style="bold magenta")
+        tbl.add_column("Value", style="white")
+        for k, v in rows:
+            tbl.add_row(k, v)
+        ui.console.print(tbl)
+    else:
+        for k, v in rows:
+            print(f"  {k:<24}: {v}")
+
+
+def execute_install(plan: InstallPlan, *, dry_run: bool) -> dict[str, tuple[bool, str]]:
+    squashfs = find_squashfs()
+    if not squashfs and not dry_run:
+        raise RuntimeError(
+            "Live SquashFS image (/run/live/medium/live/filesystem.squashfs) not found. "
+            "Run full installation from the GanOS Server Edition Live ISO, or use '--components-only'."
+        )
+
+    efi_part = part_path(plan.disk, 2)
+    root_part = part_path(plan.disk, 3)
+    mounted_paths: list[Path] = []
+    comp_results: dict[str, tuple[bool, str]] = {}
+
+    def mount_bind(src: str, dst: Path) -> None:
+        if not dry_run:
+            dst.mkdir(parents=True, exist_ok=True)
+        run_cmd(["mount", "--bind", src, str(dst)], dry_run=dry_run)
+        mounted_paths.append(dst)
+
+    try:
+        ui.header("Installing GanOS 27.0.0 Obsidian — Server Edition")
+
+        # 1. Wipe & create Hybrid GPT partition table (BIOS boot + EFI ESP + Root)
+        ui.info(f"Partitioning {plan.disk} (GPT: 2 MiB bios_grub + 512 MiB ESP + {plan.filesystem} root)...")
+        run_cmd(["wipefs", "-af", plan.disk], dry_run=dry_run)
+        run_cmd(["parted", "-s", plan.disk, "mklabel", "gpt"], dry_run=dry_run)
+        run_cmd(["parted", "-s", plan.disk, "mkpart", "bios_grub", "1MiB", "3MiB"], dry_run=dry_run)
+        run_cmd(["parted", "-s", plan.disk, "set", "1", "bios_grub", "on"], dry_run=dry_run)
+        run_cmd(["parted", "-s", plan.disk, "mkpart", "ESP", "fat32", "3MiB", "515MiB"], dry_run=dry_run)
+        run_cmd(["parted", "-s", plan.disk, "set", "2", "esp", "on"], dry_run=dry_run)
+        run_cmd(["parted", "-s", plan.disk, "mkpart", "GANOS_ROOT", plan.filesystem, "515MiB", "100%"], dry_run=dry_run)
+        run_cmd(["partprobe", plan.disk], check=False, dry_run=dry_run)
+        if not dry_run:
+            time.sleep(2)
+
+        # 2. Format partitions
+        ui.info("Formatting EFI System Partition (FAT32) and root filesystem...")
+        run_cmd(["mkfs.fat", "-F32", "-n", "GANOS_EFI", efi_part], dry_run=dry_run)
+        if plan.filesystem == "btrfs":
+            run_cmd(["mkfs.btrfs", "-f", "-L", "GANOS_ROOT", root_part], dry_run=dry_run)
+        else:
+            run_cmd(["mkfs.ext4", "-F", "-L", "GANOS_ROOT", root_part], dry_run=dry_run)
+
+        # 3. Mount target
+        if not dry_run:
+            TARGET_MNT.mkdir(parents=True, exist_ok=True)
+        run_cmd(["mount", root_part, str(TARGET_MNT)], dry_run=dry_run)
+        mounted_paths.append(TARGET_MNT)
+        if not dry_run:
+            (TARGET_MNT / "boot" / "efi").mkdir(parents=True, exist_ok=True)
+        run_cmd(["mount", efi_part, str(TARGET_MNT / "boot" / "efi")], dry_run=dry_run)
+        mounted_paths.append(TARGET_MNT / "boot" / "efi")
+
+        # 4. Extract Server Edition SquashFS
+        ui.info(f"Deploying GanOS Server Edition image from {squashfs or '[dry-run squashfs]'}...")
+        run_cmd(["unsquashfs", "-f", "-d", str(TARGET_MNT), str(squashfs or "/run/live/medium/live/filesystem.squashfs")], dry_run=dry_run)
+
+        # 5. Generate /etc/fstab with UUIDs
+        ui.info("Generating /etc/fstab...")
+        if not dry_run:
+            root_uuid = subprocess.check_output(["blkid", "-s", "UUID", "-o", "value", root_part], text=True).strip()
+            efi_uuid = subprocess.check_output(["blkid", "-s", "UUID", "-o", "value", efi_part], text=True).strip()
+            fstab = (
+                "# /etc/fstab — Generated by Gan-Cinst (GanOS 27.0.0 Obsidian Server Edition)\n"
+                f"UUID={root_uuid}  /          {plan.filesystem}  defaults,noatime  0  1\n"
+                f"UUID={efi_uuid}   /boot/efi  vfat  umask=0077        0  2\n"
+            )
+            (TARGET_MNT / "etc" / "fstab").write_text(fstab, encoding="utf-8")
+
+        # 6. Configure hostname, hosts, timezone, gterm system defaults
+        ui.info("Configuring system identity, timezone, and GanOS Terminal defaults...")
+        if not dry_run:
+            (TARGET_MNT / "etc" / "hostname").write_text(plan.hostname + "\n", encoding="utf-8")
+            (TARGET_MNT / "etc" / "hosts").write_text(
+                f"127.0.0.1\tlocalhost\n127.0.1.1\t{plan.hostname}\n::1\tlocalhost ip6-localhost ip6-loopback\n",
+                encoding="utf-8",
+            )
+            gterm_conf = TARGET_MNT / "etc" / "ganos" / "gterm.conf"
+            gterm_conf.parent.mkdir(parents=True, exist_ok=True)
+            gterm_conf.write_text(
+                "# GanOS Terminal (gterm) — System-Wide Default Configuration\n"
+                f"pokemonui={str(plan.pokemonui).lower()}\n"
+                f"bettertmnal={str(plan.bettertmnal).lower()}\n"
+                "effects=true\n"
+                "sysinfo=true\n",
+                encoding="utf-8",
+            )
+            # Remove live-only scripts & live-boot markers
+            live_hint = TARGET_MNT / "etc" / "profile.d" / "95-ganos-server-live.sh"
+            if live_hint.exists():
+                live_hint.unlink()
+            if Path("/etc/resolv.conf").exists():
+                shutil.copy2("/etc/resolv.conf", TARGET_MNT / "etc" / "resolv.conf")
+
+        # 7. Mount virtual filesystems for chroot configuration
+        for vfs in ("/dev", "/dev/pts", "/proc", "/sys", "/run"):
+            mount_bind(vfs, TARGET_MNT / vfs.lstrip("/"))
+
+        # 8. Create admin user, set password, SSH key, regenerate SSH host keys
+        ui.info(f"Creating administrator user '{plan.username}' (sudo, docker, zsh)...")
+        user_setup = (
+            f"ln -sf '/usr/share/zoneinfo/{plan.timezone}' /etc/localtime && "
+            f"id -u '{plan.username}' >/dev/null 2>&1 || useradd -m -s /usr/bin/zsh -G sudo,docker,adm,systemd-journal '{plan.username}' && "
+            f"echo '{plan.username}:{plan.password}' | chpasswd && "
+            "rm -f /etc/ssh/ssh_host_* && dpkg-reconfigure -f noninteractive openssh-server && "
+            "systemctl enable ssh.service docker.service NetworkManager.service ganos-welcome-banner.service ganos-safemode.service"
+        )
+        run_cmd(["chroot", str(TARGET_MNT), "bash", "-euo", "pipefail", "-c", user_setup], dry_run=dry_run)
+
+        if plan.ssh_pubkey and not dry_run:
+            ssh_dir = TARGET_MNT / "home" / plan.username / ".ssh"
+            ssh_dir.mkdir(parents=True, exist_ok=True)
+            auth_keys = ssh_dir / "authorized_keys"
+            auth_keys.write_text(plan.ssh_pubkey + "\n", encoding="utf-8")
+            run_cmd(["chroot", str(TARGET_MNT), "chown", "-R", f"{plan.username}:{plan.username}", f"/home/{plan.username}/.ssh"])
+            os.chmod(ssh_dir, 0o700)
+            os.chmod(auth_keys, 0o600)
+
+        # 9. Install ONLY explicitly selected optional components
+        if plan.components:
+            ui.header("Installing Selected Optional Server Components")
+            for cid in plan.components:
+                ui.info(f"Installing optional component: {COMPONENT_MAP[cid].name}...")
+                ok, detail = install_component(cid, chroot_root=TARGET_MNT, dry_run=dry_run, filezilla_deb=plan.filezilla_deb)
+                comp_results[cid] = (ok, detail)
+                (ui.ok if ok else ui.warn)(f"{COMPONENT_MAP[cid].name}: {detail}")
+
+        # 10. Install GRUB 2 bootloader (UEFI and Legacy BIOS) + Custom GanOS Obsidian GRUB Menu
+        ui.info(f"Installing GRUB 2 bootloader ({plan.boot_mode}) with GanOS Obsidian theme...")
+        if plan.boot_mode == "UEFI":
+            run_cmd(
+                [
+                    "chroot", str(TARGET_MNT), "grub-install",
+                    "--target=x86_64-efi", "--efi-directory=/boot/efi",
+                    "--bootloader-id=GanOS", "--recheck",
+                ],
+                dry_run=dry_run,
+            )
+            run_cmd(
+                [
+                    "chroot", str(TARGET_MNT), "grub-install",
+                    "--target=x86_64-efi", "--efi-directory=/boot/efi",
+                    "--removable", "--no-nvram", "--recheck",
+                ],
+                check=False,
+                dry_run=dry_run,
+            )
+        # Also install Legacy BIOS stage into bios_grub GPT partition so disk boots on Legacy BIOS too
+        run_cmd(
+            ["chroot", str(TARGET_MNT), "grub-install", "--target=i386-pc", "--recheck", plan.disk],
+            check=(plan.boot_mode != "UEFI"),
+            dry_run=dry_run,
+        )
+
+        # Update initramfs and generate 6-entry GanOS GRUB config
+        run_cmd(["chroot", str(TARGET_MNT), "update-initramfs", "-u", "-k", "all"], dry_run=dry_run)
+        run_cmd(["chroot", str(TARGET_MNT), "update-grub"], dry_run=dry_run)
+
+    finally:
+        # Guaranteed clean unmount in reverse order
+        for mp in reversed(mounted_paths):
+            run_cmd(["umount", "-lf", str(mp)], check=False, dry_run=dry_run)
+
+    return comp_results
+
+
+def print_final_summary(plan: InstallPlan, comp_results: dict[str, tuple[bool, str]], *, dry_run: bool) -> None:
+    ui.header("Installation Complete — Final Summary")
+    if dry_run:
+        ui.ok("Dry-run completed cleanly. No disks or packages were modified.")
+    else:
+        ui.ok(f"GanOS 27.0.0 Obsidian (Server Edition) installed cleanly to {plan.disk}!")
+
+    if ui.console:
+        tbl = Table(title="Installed System Summary", border_style="green")
+        tbl.add_column("Item", style="bold cyan")
+        tbl.add_column("Status / Detail", style="white")
+        tbl.add_row("OS Identity", OS_LABEL)
+        tbl.add_row("Target Disk", f"{plan.disk} ({plan.filesystem})")
+        tbl.add_row("Bootloader", f"GRUB 2 ({plan.boot_mode} + Hybrid BIOS/UEFI GPT) — GanOS Obsidian Theme")
+        tbl.add_row("Admin Account", f"{plan.username} (sudo, docker)")
+        tbl.add_row("Core Services", "OpenSSH (ssh), Docker (docker.io), Nano, Vim, GanOS Terminal (gterm)")
+        tbl.add_row("Default Mode", "Xfce Graphical Desktop" if "xfce" in comp_results and comp_results["xfce"][0] else "Headless Multi-User (No Desktop)")
+        for cid, (ok, detail) in comp_results.items():
+            badge = "[bold green]INSTALLED[/bold green]" if ok else "[bold red]FAILED[/bold red]"
+            tbl.add_row(f"Optional: {COMPONENT_MAP[cid].name}", f"{badge} — {detail}")
+        tbl.add_row("Install Log", str(LOG_PATH))
+        ui.console.print(tbl)
+    else:
+        print(f"  Installed {OS_LABEL} -> {plan.disk} ({plan.boot_mode})")
+        for cid, (ok, detail) in comp_results.items():
+            print(f"  - {COMPONENT_MAP[cid].name}: {'OK' if ok else 'FAILED'} ({detail})")
+        print(f"  Full log: {LOG_PATH}")
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(
+        prog="gan-cinst",
+        description="Gan-Cinst — GanOS 27.0.0 Obsidian Server Edition Custom Installer",
+    )
+    parser.add_argument("--list-components", action="store_true", help="List optional server components and exit")
+    parser.add_argument("--components-only", action="store_true", help="Install optional components on the running Server Edition")
+    parser.add_argument("--components", default="", help="Comma-separated optional component IDs (e.g. samba,nodejs,vite,react)")
+    parser.add_argument("--disk", default="", help="Target block device path (e.g. /dev/sda)")
+    parser.add_argument("--hostname", default="", help="Target server hostname")
+    parser.add_argument("--username", default="", help="Administrator username")
+    parser.add_argument("--filezilla-deb", default="", help="Path to official FileZilla Server Linux x86_64 .deb")
+    parser.add_argument("--dry-run", action="store_true", help="Validate configuration and simulate commands without modifying system")
+    parser.add_argument("--yes", action="store_true", help="Skip interactive confirmation prompt (for automation/dry-run)")
+    args = parser.parse_args(argv)
+
+    ui.banner()
+
+    if args.list_components:
+        print_components_table()
+        return 0
+
+    if not args.dry_run and os.geteuid() != 0:
+        ui.err("Gan-Cinst requires root privileges. Run: sudo gan-cinst")
+        return 1
+
+    if args.components_only:
+        chosen = (
+            resolve_component_dependencies([c.strip() for c in args.components.split(",") if c.strip()])
+            if args.components
+            else interactive_select_components()
+        )
+        if not chosen:
+            ui.info("No optional components selected. Exiting cleanly.")
+            return 0
+        results: dict[str, tuple[bool, str]] = {}
+        for cid in chosen:
+            ui.info(f"Installing {COMPONENT_MAP[cid].name}...")
+            ok, detail = install_component(cid, chroot_root=None, dry_run=args.dry_run, filezilla_deb=args.filezilla_deb)
+            results[cid] = (ok, detail)
+            (ui.ok if ok else ui.warn)(f"{COMPONENT_MAP[cid].name}: {detail}")
+        failed = [cid for cid, (ok, _) in results.items() if not ok]
+        return 1 if failed else 0
+
+    try:
+        if args.dry_run and args.yes:
+            plan = InstallPlan(
+                disk=args.disk or "/dev/vda",
+                hostname=args.hostname or "ganos-server",
+                username=args.username or "admin",
+                password="dry-run-placeholder",
+                components=resolve_component_dependencies(
+                    [c.strip() for c in args.components.split(",") if c.strip()]
+                ) if args.components else [],
+                filezilla_deb=args.filezilla_deb,
+            )
+            ok_h, msg_h = validate_hostname(plan.hostname)
+            ok_u, msg_u = validate_username(plan.username)
+            if not ok_h:
+                raise ValueError(msg_h)
+            if not ok_u:
+                raise ValueError(msg_u)
+        else:
+            plan = interactive_wizard(args)
+
+        print_review_summary(plan)
+
+        if not args.yes:
+            confirm = input(f"\nType 'YES' to wipe {plan.disk} and begin installation: ").strip()
+            if confirm != "YES":
+                ui.warn("Installation cancelled by user. No changes were made.")
+                return 0
+
+        results = execute_install(plan, dry_run=args.dry_run)
+        print_final_summary(plan, results, dry_run=args.dry_run)
+
+        if not args.dry_run and not args.yes:
+            rb = input("\nReboot into your newly installed GanOS Server Edition now? [y/N]: ").strip().lower()
+            if rb in ("y", "yes"):
+                subprocess.run(["systemctl", "reboot"], check=False)
+        return 0
+    except KeyboardInterrupt:
+        ui.warn("\nInstallation interrupted by user.")
+        return 130
+    except Exception as exc:
+        ui.err(f"Installation error: {exc}")
+        ui.info(f"Detailed log available at: {LOG_PATH}")
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

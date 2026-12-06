@@ -1,0 +1,107 @@
+# GanOS 27.0.0 Obsidian — User Edition Desktop, KDE Plasma 6.7, Wallpapers, Plymouth & Calamares
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# Desktop Core, Audio (PipeWire) & Networking
+polkitd
+accountsservice
+network-manager
+wpasupplicant
+wireless-regdb
+rfkill
+pipewire
+pipewire-pulse
+pipewire-alsa
+wireplumber
+alsa-utils
+udisks2
+upower
+power-profiles-daemon
+ntfs-3g
+exfatprogs
+bluez-firmware
+
+# KDE Plasma 6.7 Workspace & Compositor (Wayland + X11 fallback)
+plasma-desktop
+plasma-workspace
+kwin-wayland
+kwin-x11
+xwayland
+x11-xserver-utils
+
+# SDDM Display Manager, Breeze Theme Suite & KDE Wallpapers
+sddm
+sddm-theme-breeze
+kde-config-sddm
+kde-config-plymouth
+kde-config-gtk-style
+breeze
+breeze-gtk-theme
+breeze-icon-theme
+breeze-cursor-theme
+breeze-wallpaper
+plasma-wallpapers-addons
+
+# KDE Plasma System Tray, Hardware & Session Applets
+plasma-nm
+plasma-pa
+bluedevil
+kscreen
+powerdevil
+plasma-systemmonitor
+kinfocenter
+kde-cli-tools
+kmenuedit
+kwrited
+kwalletmanager
+
+# KDE Plasma Welcome & Out-of-Box Experience Runtime Dependencies
+plasma-welcome
+qml6-module-org-kde-kirigami
+qml6-module-org-kde-kirigamiaddons-components
+qml6-module-org-kde-kirigamiaddons-formcard
+qml6-module-org-kde-kitemmodels
+qml6-module-qtcore
+qml6-module-qtquick
+qml6-module-qtquick-controls
+qml6-module-qtquick-layouts
+qml6-module-qtquick-window
+
+# Essential KDE Applications
+dolphin
+dolphin-plugins
+ffmpegthumbs
+kdegraphics-thumbnailers
+konsole
+kate
+kwrite
+kde-spectacle
+gwenview
+okular
+ark
+unzip
+zip
+7zip
+unrar-free
+kcalc
+filelight
+partitionmanager
+elisa
+
+# KDE Discover Software Center + Flatpak Integration
+plasma-discover
+plasma-discover-backend-flatpak
+kde-config-flatpak
+
+# Fonts: Inter UI Font + JetBrains Mono & Fira Code Terminal Fonts
+fonts-inter
+fonts-jetbrains-mono
+fonts-firacode
+
+# Dual Boot Screens (Plymouth)
+plymouth
+plymouth-themes
+plymouth-theme-breeze
+
+# Desktop Installer: Calamares
+calamares
+calamares-settings-debian

@@ -1,36 +1,61 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Configures GanOS Dual Boot Screens:
-#   1. `ganos-gui` (Default Graphical Boot Splash — custom clean geometric design)
-#   2. `ganos-cli` ("Welcome to GanOS!" banner + live verbose boot log before Login Screen)
+# GanOS 27.0.0 Obsidian — GRUB Obsidian Theme, Dual Boot Screens & Safe Mode Hook
 
 set -e
 
 chmod 0755 \
     /etc/initramfs-tools/hooks/ganos-boot-mode \
     /etc/initramfs-tools/scripts/init-top/00-ganos-cli-banner \
-    /etc/grub.d/11_ganos_alt_boot \
+    /etc/grub.d/09_ganos_menu \
     /usr/libexec/ganos-welcome-banner \
-    /usr/libexec/ganos-oobe-app-installer \
-    /usr/libexec/ganos-install-vscode-copilot-ext \
+    /usr/libexec/ganos-safemode-guard \
     /usr/bin/ganos-boot-mode
 
-# Set GanOS GUI Boot Screen as default Plymouth theme (ganos-cli & breeze remain selectable)
+# Generate Unifont .pf2 fonts inside ganos-obsidian GRUB theme if grub-mkfont is available
+if command -v grub-mkfont >/dev/null 2>&1 && [ -d /usr/share/grub/themes/ganos-obsidian ]; then
+    FONT_SRC=""
+    for candidate in \
+        /usr/share/fonts/opentype/unifont/unifont.otf \
+        /usr/share/fonts/truetype/unifont/unifont.ttf \
+        /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf; do
+        if [ -f "${candidate}" ]; then
+            FONT_SRC="${candidate}"
+            break
+        fi
+    done
+    if [ -n "${FONT_SRC}" ]; then
+        grub-mkfont -s 14 -n "Unifont Regular 14" -o /usr/share/grub/themes/ganos-obsidian/unifont-regular-14.pf2 "${FONT_SRC}" || true
+        grub-mkfont -s 16 -n "Unifont Regular 16" -o /usr/share/grub/themes/ganos-obsidian/unifont-regular-16.pf2 "${FONT_SRC}" || true
+        grub-mkfont -b -s 16 -n "Unifont Bold 16" -o /usr/share/grub/themes/ganos-obsidian/unifont-bold-16.pf2 "${FONT_SRC}" || true
+    fi
+fi
+
+# Prevent duplicate Debian stock GRUB entries so the exact 6 GanOS entries from 09_ganos_menu are presented cleanly
+for stock_script in /etc/grub.d/10_linux /etc/grub.d/30_uefi-firmware; do
+    if [ -f "${stock_script}" ]; then
+        chmod -x "${stock_script}" || true
+    fi
+done
+
+# Configure Plymouth boot screen when Plymouth is installed (User Edition)
 if command -v plymouth-set-default-theme >/dev/null 2>&1; then
-    plymouth-set-default-theme ganos-gui
+    BOOT_MODE="gui"
+    if [ -f /etc/ganos/boot-mode ]; then
+        BOOT_MODE="$(tr -d '[:space:]' < /etc/ganos/boot-mode || echo gui)"
+    fi
+    if [ "${BOOT_MODE}" = "cli" ]; then
+        plymouth-set-default-theme ganos-cli || true
+    else
+        plymouth-set-default-theme ganos-gui || true
+    fi
 fi
 
-# Enable early CLI boot banner service, SDDM, and NetworkManager
+# Enable early CLI boot banner & Safe Mode guard
 systemctl enable ganos-welcome-banner.service || true
-systemctl enable sddm.service || true
-systemctl enable NetworkManager.service || true
+systemctl enable ganos-safemode.service || true
 
-# Pre-register Flathub remote for KDE Discover out of the box
-if command -v flatpak >/dev/null 2>&1; then
-    flatpak remote-add --if-not-exists --system flathub https://dl.flathub.org/repo/flathub.flatpakrepo || true
-fi
-
-# Rebuild initramfs so both `ganos-gui` splash and `00-ganos-cli-banner` are embedded
+# Rebuild initramfs so boot screens and CLI banner are embedded
 if command -v update-initramfs >/dev/null 2>&1; then
     update-initramfs -u -k all
 fi

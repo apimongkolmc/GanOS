@@ -1,16 +1,33 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
-# GanOS 27 Obsidian — OS Identity & Release Branding Hook
+# GanOS 27.0.0 Obsidian (MCrganManOS) — OS Identity & Release Branding Hook
 
 set -e
 
-cat > /usr/lib/os-release <<'EOF'
-PRETTY_NAME="GanOS 27 Obsidian"
+EDITION="user"
+if [ -f /etc/ganos-edition ]; then
+    EDITION="$(tr -d '[:space:]' < /etc/ganos-edition)"
+fi
+
+if [ "${EDITION}" = "server" ]; then
+    VARIANT_NAME="Server Edition"
+    VARIANT_ID="server"
+else
+    VARIANT_NAME="User Edition"
+    VARIANT_ID="user"
+fi
+
+cat > /usr/lib/os-release <<EOF
+PRETTY_NAME="GanOS 27.0.0 Obsidian (${VARIANT_NAME} — Pre-Release)"
 NAME="GanOS"
-VERSION_ID="27"
-VERSION="27 (Obsidian)"
+GANOS_FULL_NAME="MCrganManOS"
+VERSION_ID="27.0.0"
+VERSION="27.0.0 (Obsidian)"
 VERSION_CODENAME=obsidian
 DEBIAN_CODENAME=forky
+GANOS_STATUS="Pre-Release"
+VARIANT="${VARIANT_NAME}"
+VARIANT_ID=${VARIANT_ID}
 ID=ganos
 ID_LIKE=debian
 HOME_URL="https://github.com/apimongkolmc/GanOS"
@@ -21,12 +38,24 @@ EOF
 
 ln -sf /usr/lib/os-release /etc/os-release
 
-cat > /etc/lsb-release <<'EOF'
-DISTRIB_ID=GanOS
-DISTRIB_RELEASE=27
-DISTRIB_CODENAME=obsidian
-DISTRIB_DESCRIPTION="GanOS 27 Obsidian"
+cat > /etc/ganos-release <<EOF
+GanOS 27.0.0 Obsidian (MCrganManOS) — ${VARIANT_NAME} [Pre-Release]
 EOF
 
-printf "GanOS 27 Obsidian \\n \\l\n\n" > /etc/issue
-printf "GanOS 27 Obsidian\n" > /etc/issue.net
+cat > /etc/lsb-release <<EOF
+DISTRIB_ID=GanOS
+DISTRIB_RELEASE=27.0.0
+DISTRIB_CODENAME=obsidian
+DISTRIB_DESCRIPTION="GanOS 27.0.0 Obsidian (${VARIANT_NAME} — Pre-Release)"
+EOF
+
+printf "GanOS 27.0.0 Obsidian — ${VARIANT_NAME} (Pre-Release) \\n \\l\n\n" > /etc/issue
+printf "GanOS 27.0.0 Obsidian — ${VARIANT_NAME} (Pre-Release)\n" > /etc/issue.net
+: > /etc/motd
+
+# Pre-generate en_US.UTF-8 so live-config skips slow runtime locale-gen during Live ISO boot
+if [ -f /etc/locale.gen ] && command -v locale-gen >/dev/null 2>&1; then
+    sed -i 's/^# *en_US\.UTF-8 UTF-8/en_US.UTF-8 UTF-8/' /etc/locale.gen
+    locale-gen en_US.UTF-8 || true
+    printf 'LANG=en_US.UTF-8\n' > /etc/default/locale
+fi

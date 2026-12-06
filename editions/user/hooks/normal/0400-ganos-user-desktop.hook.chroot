@@ -1,0 +1,71 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# GanOS 27.0.0 Obsidian — User Edition Desktop Finalization Hook
+# Configures KDE Plasma 6.7 default wallpaper (GanOS Obsidian Branded),
+# SDDM, NetworkManager, Flathub, MIME defaults, and Calamares launcher cleanup.
+
+set -e
+
+chmod 0755 \
+    /usr/bin/add-ganos-desktop-icon \
+    /usr/bin/calamares-install-ganos \
+    /usr/bin/ganos-wallpaper \
+    /usr/libexec/ganos-oobe-app-installer \
+    /usr/libexec/ganos-install-vscode-copilot-ext
+
+# Remove stock "Install Debian" desktop entry so only GanOS Local Installer / Install GanOS is shown
+rm -f /usr/share/applications/calamares-install-debian.desktop
+
+# Set GanOS-Obsidian-Branded as the default Plasma 6.7 desktop wallpaper in Breeze Dark Look-and-Feel
+for lnf_defaults in \
+    /usr/share/plasma/look-and-feel/org.kde.breezedark.desktop/contents/defaults \
+    /usr/share/plasma/look-and-feel/org.kde.breeze.desktop/contents/defaults; do
+    if [ -f "${lnf_defaults}" ]; then
+        if grep -q '^Image=' "${lnf_defaults}"; then
+            sed -i 's|^Image=.*|Image=GanOS-Obsidian-Branded|' "${lnf_defaults}"
+        else
+            printf '\n[Wallpaper]\ndefaultWallpaperTheme=GanOS-Obsidian-Branded\nImage=GanOS-Obsidian-Branded\n' >> "${lnf_defaults}"
+        fi
+    fi
+done
+
+# Enable Display Manager & NetworkManager on User Edition
+systemctl enable sddm.service || true
+systemctl enable NetworkManager.service || true
+
+# Pre-register Flathub remote for KDE Discover out of the box
+if command -v flatpak >/dev/null 2>&1; then
+    flatpak remote-add --if-not-exists --system flathub https://dl.flathub.org/repo/flathub.flatpakrepo || true
+fi
+
+# Ensure Firefox, VLC, Dolphin, LibreOffice, Okular, Gwenview, Kate are defaults
+mkdir -p /etc/xdg
+cat > /etc/xdg/mimeapps.list <<'EOF'
+[Default Applications]
+text/html=firefox.desktop
+x-scheme-handler/http=firefox.desktop
+x-scheme-handler/https=firefox.desktop
+x-scheme-handler/about=firefox.desktop
+x-scheme-handler/unknown=firefox.desktop
+video/mp4=vlc.desktop
+video/x-matroska=vlc.desktop
+video/webm=vlc.desktop
+video/mpeg=vlc.desktop
+video/x-msvideo=vlc.desktop
+audio/mpeg=vlc.desktop
+audio/flac=vlc.desktop
+audio/ogg=vlc.desktop
+audio/mp4=vlc.desktop
+inode/directory=org.kde.dolphin.desktop
+application/pdf=okularApplication_pdf.desktop
+application/vnd.oasis.opendocument.text=libreoffice-writer.desktop
+application/vnd.oasis.opendocument.spreadsheet=libreoffice-calc.desktop
+application/vnd.oasis.opendocument.presentation=libreoffice-impress.desktop
+application/vnd.openxmlformats-officedocument.wordprocessingml.document=libreoffice-writer.desktop
+application/vnd.openxmlformats-officedocument.spreadsheetml.sheet=libreoffice-calc.desktop
+application/vnd.openxmlformats-officedocument.presentationml.presentation=libreoffice-impress.desktop
+image/png=org.kde.gwenview.desktop
+image/jpeg=org.kde.gwenview.desktop
+image/webp=org.kde.gwenview.desktop
+text/plain=org.kde.kate.desktop
+EOF
