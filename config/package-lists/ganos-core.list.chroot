@@ -27,13 +27,21 @@ pipewire-alsa
 wireplumber
 alsa-utils
 
-# Hardware Firmware & CPU Microcode
+# Hardware Firmware & CPU Microcode (official Debian non-free-firmware)
 firmware-linux
 firmware-linux-nonfree
 firmware-misc-nonfree
 firmware-iwlwifi
 firmware-realtek
+firmware-atheros
+firmware-brcm80211
+firmware-mediatek
 firmware-amd-graphics
+firmware-intel-graphics
+firmware-intel-sound
+firmware-nvidia-graphics
+firmware-sof-signed
+bluez-firmware
 intel-microcode
 amd64-microcode
 

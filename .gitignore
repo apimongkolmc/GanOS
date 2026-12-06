@@ -12,6 +12,10 @@
 /config/chroot
 /config/common
 /config/source
+/config/hooks/live/
+/config/hooks/normal/[1-9]*
+/config/package-lists/live.list.chroot
+/ganos-27-obsidian*
 /live-image-*.iso
 /live-image-*.iso.zsync
 /live-image-*.contents

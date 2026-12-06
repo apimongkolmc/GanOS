@@ -1,4 +1,8 @@
 #!/bin/sh
 set -e
 
-lb build noauto "${@}" 2>&1 | tee build.log
+STATUS_FILE="$(mktemp)"
+(lb build noauto "${@}" 2>&1; echo "$?" > "${STATUS_FILE}") | tee build.log
+RC="$(cat "${STATUS_FILE}")"
+rm -f "${STATUS_FILE}"
+exit "${RC}"

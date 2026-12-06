@@ -33,8 +33,8 @@ lb config noauto \
     --chroot-squashfs-compression-type zstd \
     --apt-recommends true \
     --apt-indices true \
-    --firmware-chroot true \
-    --firmware-binary true \
+    --firmware-chroot false \
+    --firmware-binary false \
     --iso-application "GanOS 27 Obsidian Live" \
     --iso-preparer "GanOS Build System (live-build)" \
     --iso-publisher "GanOS Project" \
