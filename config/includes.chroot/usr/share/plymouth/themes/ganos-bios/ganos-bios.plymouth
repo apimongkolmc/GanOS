@@ -1,0 +1,9 @@
+[Plymouth Theme]
+Name=GanOS Alpha 3 Legacy BIOS
+Description=GanOS 27.0.0 Obsidian Legacy BIOS Boot Splash (Centered Emblem + Material 3 Expressive Bar + Edition Footer)
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/ganos-bios
+ScriptFile=/usr/share/plymouth/themes/ganos-bios/ganos-bios.script
+ConsoleLogBackgroundColor=0x00000000

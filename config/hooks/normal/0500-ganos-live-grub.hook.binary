@@ -45,18 +45,29 @@ for i in live/initrd*; do
     fi
 done
 
-EDITION="user"
+EDITION="user-x64"
 if [ -f ../chroot/etc/ganos-edition ]; then
     EDITION="$(tr -d '[:space:]' < ../chroot/etc/ganos-edition)"
 fi
 
-if [ "${EDITION}" = "server" ]; then
-    LIVE_NORMAL_APPEND="boot=live components ganos.boot=cli systemd.show_status=true loglevel=4 locales=en_US.UTF-8 keyboard-layouts=us username=ganos hostname=ganos-server user-fullname=GanOS-Server"
-    LIVE_SAFE_APPEND="boot=live components ganos.safemode=1 ganos.boot=cli systemd.show_status=true nomodeset locales=en_US.UTF-8 keyboard-layouts=us username=ganos hostname=ganos-server"
-else
-    LIVE_NORMAL_APPEND="boot=live components quiet splash locales=en_US.UTF-8 keyboard-layouts=us username=liveuser hostname=ganos-live user-fullname=GanOS-Live"
-    LIVE_SAFE_APPEND="boot=live components ganos.safemode=1 ganos.boot=cli systemd.show_status=true nomodeset locales=en_US.UTF-8 keyboard-layouts=us username=liveuser hostname=ganos-live user-fullname=GanOS-Live"
-fi
+case "${EDITION}" in
+    server|server-x64|server-arm64)
+        LIVE_NORMAL_APPEND="boot=live components ganos.boot=cli systemd.show_status=true loglevel=4 locales=en_US.UTF-8 keyboard-layouts=us username=ganos hostname=ganos-server user-fullname=GanOS-Server"
+        LIVE_SAFE_APPEND="boot=live components ganos.safemode=1 ganos.boot=cli systemd.show_status=true nomodeset locales=en_US.UTF-8 keyboard-layouts=us username=ganos hostname=ganos-server"
+        ;;
+    starter)
+        LIVE_NORMAL_APPEND="boot=live components quiet splash locales=en_US.UTF-8 keyboard-layouts=us username=liveuser hostname=ganos-starter user-fullname=GanOS-Starter"
+        LIVE_SAFE_APPEND="boot=live components ganos.safemode=1 ganos.boot=cli systemd.show_status=true nomodeset locales=en_US.UTF-8 keyboard-layouts=us username=liveuser hostname=ganos-starter"
+        ;;
+    legacy)
+        LIVE_NORMAL_APPEND="boot=live components quiet splash locales=en_US.UTF-8 keyboard-layouts=us username=liveuser hostname=ganos-legacy user-fullname=GanOS-Legacy"
+        LIVE_SAFE_APPEND="boot=live components ganos.safemode=1 ganos.boot=cli systemd.show_status=true nomodeset locales=en_US.UTF-8 keyboard-layouts=us username=liveuser hostname=ganos-legacy"
+        ;;
+    *)
+        LIVE_NORMAL_APPEND="boot=live components quiet splash locales=en_US.UTF-8 keyboard-layouts=us username=liveuser hostname=ganos-live user-fullname=GanOS-Live"
+        LIVE_SAFE_APPEND="boot=live components ganos.safemode=1 ganos.boot=cli systemd.show_status=true nomodeset locales=en_US.UTF-8 keyboard-layouts=us username=liveuser hostname=ganos-live user-fullname=GanOS-Live"
+        ;;
+esac
 
 # 2. Write clean GanOS Obsidian grub.cfg with exact 6 menu entries
 cat > boot/grub/grub.cfg <<EOF

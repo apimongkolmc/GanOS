@@ -179,10 +179,10 @@ Presentation
                     }
 
                     Text {
-                        text: "Customize your terminal anytime with 'gterm config pokemonui true|false' and 'gterm config bettertmnal true|false', or switch desktop animations with 'ganos-wallpaper animations off'.\n\nLicensed under GNU GPL v3.0 — free to inspect, customize, and share."
+                        text: "Customize your terminal anytime with 'gterm config pokemonui true|false' and 'gterm config bettertmnal true|false', or switch desktop animations with 'ganos-wallpaper animations off'.\n\nGanOS and Debian GNU/Linux comes with ABSOLUTELY NO WARRANTY, to the extent permitted by applicable law"
                         color: "#3B2667"
                         font.family: "Inter"
-                        font.pixelSize: 14
+                        font.pixelSize: 13
                         wrapMode: Text.WordWrap
                         horizontalAlignment: Text.AlignHCenter
                         width: parent.width

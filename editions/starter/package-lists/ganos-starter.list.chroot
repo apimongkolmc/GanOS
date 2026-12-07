@@ -1,0 +1,49 @@
+# GanOS 27.0.0 Obsidian — Starter Edition (Debian 14 Forky, Lightweight Xfce, Zero Bloat)
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# Lightweight Xfce 4.20 Desktop (Minimal core — no junk applications)
+xfce4-session
+xfwm4
+xfdesktop4
+xfce4-panel
+xfce4-settings
+xfce4-whiskermenu-plugin
+xfce4-terminal
+xfce4-notifyd
+xfce4-power-manager
+xfce4-pulseaudio-plugin
+xfce4-screenshooter
+thunar
+thunar-archive-plugin
+mousepad
+ristretto
+lightdm
+lightdm-gtk-greeter
+
+# Networking & Audio
+network-manager
+network-manager-gnome
+wpasupplicant
+wireless-regdb
+pipewire
+pipewire-pulse
+pipewire-alsa
+wireplumber
+polkitd
+lxpolkit
+udisks2
+gvfs
+
+# Essential Lightweight Web Browser & Fonts
+firefox-esr
+fonts-inter
+fonts-jetbrains-mono
+
+# Alpha 3 Boot Splash (UEFI BGRT + Legacy BIOS)
+plymouth
+plymouth-themes
+
+# Desktop Installer: Calamares (Custom GanOS Branding)
+calamares
+calamares-settings-debian
+x11-xserver-utils

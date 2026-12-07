@@ -1,21 +1,79 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
-# GanOS 27.0.0 Obsidian (MCrganManOS) — OS Identity & Release Branding Hook
+# GanOS 27.0.0 Obsidian (MCrganManOS) — Alpha 3 OS Identity, Edition Branding,
+# Exact Disclaimer, Icon Cache, Neofetch Wiring & Legacy BIOS Splash Label Hook
 
 set -e
 
-EDITION="user"
+EDITION="user-x64"
 if [ -f /etc/ganos-edition ]; then
     EDITION="$(tr -d '[:space:]' < /etc/ganos-edition)"
 fi
 
-if [ "${EDITION}" = "server" ]; then
-    VARIANT_NAME="Server Edition"
-    VARIANT_ID="server"
-else
-    VARIANT_NAME="User Edition"
-    VARIANT_ID="user"
-fi
+ARCH="$(dpkg --print-architecture 2>/dev/null || uname -m)"
+DISCLAIMER="GanOS and Debian GNU/Linux comes with ABSOLUTELY NO WARRANTY, to the extent permitted by applicable law"
+
+case "${EDITION}" in
+    user|user-x64)
+        VARIANT_NAME="User x64"
+        VARIANT_ID="user-x64"
+        GANOS_BASE="Debian 14 Forky"
+        DEB_CODENAME="forky"
+        BIOS_FOOTER="Alpha 3  |  KDE Desktop Edition (User x64)"
+        ;;
+    user-arm64)
+        VARIANT_NAME="User ARM64"
+        VARIANT_ID="user-arm64"
+        GANOS_BASE="Debian 14 Forky"
+        DEB_CODENAME="forky"
+        BIOS_FOOTER="Alpha 3  |  KDE Desktop Edition (User ARM64)"
+        ;;
+    server|server-x64)
+        VARIANT_NAME="Server x64"
+        VARIANT_ID="server-x64"
+        GANOS_BASE="Debian 14 Forky"
+        DEB_CODENAME="forky"
+        BIOS_FOOTER="Alpha 3  |  Server Edition (x64)"
+        ;;
+    server-arm64)
+        VARIANT_NAME="Server ARM64"
+        VARIANT_ID="server-arm64"
+        GANOS_BASE="Debian 14 Forky"
+        DEB_CODENAME="forky"
+        BIOS_FOOTER="Alpha 3  |  Server Edition (ARM64)"
+        ;;
+    starter)
+        VARIANT_NAME="Starter"
+        VARIANT_ID="starter"
+        GANOS_BASE="Debian 14 Forky"
+        DEB_CODENAME="forky"
+        BIOS_FOOTER="Alpha 3  |  Starter Edition (Xfce)"
+        ;;
+    legacy)
+        VARIANT_NAME="Legacy (${ARCH})"
+        VARIANT_ID="legacy"
+        GANOS_BASE="Debian 12 Bookworm"
+        DEB_CODENAME="bookworm"
+        BIOS_FOOTER="Alpha 3  |  Legacy Edition (Debian 12)"
+        ;;
+    raspberry-pi|rpi)
+        VARIANT_NAME="Raspberry Pi"
+        VARIANT_ID="raspberry-pi"
+        GANOS_BASE="Debian 14 Forky"
+        DEB_CODENAME="forky"
+        BIOS_FOOTER="Alpha 3  |  Raspberry Pi Edition"
+        ;;
+    *)
+        VARIANT_NAME="${EDITION}"
+        VARIANT_ID="${EDITION}"
+        GANOS_BASE="Debian 14 Forky"
+        DEB_CODENAME="forky"
+        BIOS_FOOTER="Alpha 3  |  GanOS 27.0.0 Obsidian"
+        ;;
+esac
+
+mkdir -p /etc/ganos
+printf '%s\n' "${DISCLAIMER}" > /etc/ganos/disclaimer
 
 cat > /usr/lib/os-release <<EOF
 PRETTY_NAME="GanOS 27.0.0 Obsidian (${VARIANT_NAME} — Pre-Release)"
@@ -24,8 +82,10 @@ GANOS_FULL_NAME="MCrganManOS"
 VERSION_ID="27.0.0"
 VERSION="27.0.0 (Obsidian)"
 VERSION_CODENAME=obsidian
-DEBIAN_CODENAME=forky
+GANOS_RELEASE_STAGE="Alpha 3"
 GANOS_STATUS="Pre-Release"
+GANOS_BASE="${GANOS_BASE}"
+DEBIAN_CODENAME=${DEB_CODENAME}
 VARIANT="${VARIANT_NAME}"
 VARIANT_ID=${VARIANT_ID}
 ID=ganos
@@ -39,7 +99,9 @@ EOF
 ln -sf /usr/lib/os-release /etc/os-release
 
 cat > /etc/ganos-release <<EOF
-GanOS 27.0.0 Obsidian (MCrganManOS) — ${VARIANT_NAME} [Pre-Release]
+GanOS 27.0.0 Obsidian (MCrganManOS) — ${VARIANT_NAME} [Alpha 3 Pre-Release]
+Base: ${GANOS_BASE}
+${DISCLAIMER}
 EOF
 
 cat > /etc/lsb-release <<EOF
@@ -49,9 +111,51 @@ DISTRIB_CODENAME=obsidian
 DISTRIB_DESCRIPTION="GanOS 27.0.0 Obsidian (${VARIANT_NAME} — Pre-Release)"
 EOF
 
-printf "GanOS 27.0.0 Obsidian — ${VARIANT_NAME} (Pre-Release) \\n \\l\n\n" > /etc/issue
-printf "GanOS 27.0.0 Obsidian — ${VARIANT_NAME} (Pre-Release)\n" > /etc/issue.net
+cat > /etc/issue <<EOF
+GanOS 27.0.0 Obsidian — ${VARIANT_NAME} (Alpha 3 Pre-Release) \n \l
+${DISCLAIMER}
+
+EOF
+printf "GanOS 27.0.0 Obsidian — %s (Alpha 3 Pre-Release)\n%s\n" "${VARIANT_NAME}" "${DISCLAIMER}" > /etc/issue.net
 : > /etc/motd
+
+# Wire Neofetch cleanly (keep Debian 12 APT neofetch if present; provide compatibility command on Forky)
+chmod 0755 /usr/libexec/ganos-neofetch 2>/dev/null || true
+if [ ! -x /usr/bin/neofetch ] && [ -x /usr/libexec/ganos-neofetch ]; then
+    mkdir -p /usr/local/bin
+    ln -sf /usr/libexec/ganos-neofetch /usr/local/bin/neofetch
+fi
+mkdir -p /etc/skel/.config/neofetch /root/.config/neofetch
+if [ -f /etc/neofetch/config.conf ]; then
+    cp -f /etc/neofetch/config.conf /etc/skel/.config/neofetch/config.conf
+    cp -f /etc/neofetch/config.conf /root/.config/neofetch/config.conf
+fi
+
+# Update Legacy BIOS Plymouth edition footer dynamically if PIL is available
+if [ -d /usr/share/plymouth/themes/ganos-bios ] && command -v python3 >/dev/null 2>&1; then
+    python3 - "${BIOS_FOOTER}" <<'PY' 2>/dev/null || true
+import os, sys
+from PIL import Image, ImageDraw, ImageFont
+label = sys.argv[1]
+w, h = 640, 38
+img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+d = ImageDraw.Draw(img)
+font = ImageFont.load_default()
+for p in ("/usr/share/fonts/truetype/inter/Inter-Regular.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"):
+    if os.path.exists(p):
+        font = ImageFont.truetype(p, 16)
+        break
+d.text((w // 2, h // 2), label, fill=(216, 180, 254, 235), font=font, anchor="mm")
+img.save("/usr/share/plymouth/themes/ganos-bios/edition-footer.png")
+PY
+fi
+
+# Refresh icon theme caches so GanOS-Obsidian & hicolor icons load immediately
+if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+    for td in /usr/share/icons/GanOS-Obsidian /usr/share/icons/hicolor; do
+        [ -d "${td}" ] && gtk-update-icon-cache -f -t "${td}" 2>/dev/null || true
+    done
+fi
 
 # Pre-generate en_US.UTF-8 so live-config skips slow runtime locale-gen during Live ISO boot
 if [ -f /etc/locale.gen ] && command -v locale-gen >/dev/null 2>&1; then

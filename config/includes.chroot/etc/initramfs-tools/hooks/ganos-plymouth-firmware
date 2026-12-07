@@ -1,0 +1,44 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# GanOS 27.0.0 Obsidian (Alpha 3) — Initramfs Hook for Automatic UEFI / Legacy BIOS Plymouth Splash
+# Embeds `ganos-uefi` (two-step BGRT + no-logo), `ganos-bios` (centered Legacy BIOS),
+# and `ganos-cli` (details) themes cleanly across amd64, arm64, and i386.
+
+PREREQ="plymouth"
+prereqs() {
+    echo "$PREREQ"
+}
+
+case "${1:-}" in
+    prereqs)
+        prereqs
+        exit 0
+        ;;
+esac
+
+. /usr/share/initramfs-tools/hook-functions
+
+# Copy Plymouth plugins (two-step, script, details, labels) across any multiarch path
+for plugdir in /usr/lib/*/plymouth /usr/lib/plymouth; do
+    [ -d "${plugdir}" ] || continue
+    for so in two-step.so script.so details.so text.so label.so label-pango.so label-freetype.so; do
+        if [ -f "${plugdir}/${so}" ]; then
+            copy_exec "${plugdir}/${so}"
+        fi
+    done
+done
+
+# Copy all three GanOS Alpha 3 Plymouth themes into initramfs
+for theme in ganos-uefi ganos-bios ganos-cli; do
+    src="/usr/share/plymouth/themes/${theme}"
+    if [ -d "${src}" ]; then
+        mkdir -p "${DESTDIR}${src}"
+        cp -a "${src}/." "${DESTDIR}${src}/"
+    fi
+done
+
+# Copy /etc/ganos metadata so early boot knows edition & default boot mode
+if [ -d /etc/ganos ]; then
+    mkdir -p "${DESTDIR}/etc/ganos"
+    cp -a /etc/ganos/. "${DESTDIR}/etc/ganos/"
+fi

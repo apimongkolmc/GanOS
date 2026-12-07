@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# GanOS 27.0.0 Obsidian — Optional Desktop Wallpaper Audio Loop Helper
+# Runs ONLY when user explicitly selects Agnes Tachyon animated desktop wallpaper
+# with `ganos-wallpaper sound on` AND animations enabled. Strictly off by default.
+
+set -euo pipefail
+
+AUDIO_FILE="${1:-/usr/share/wallpapers/GanOS-AgnesTachyon-Dance/contents/audio/dance-loop.wav}"
+PID_FILE="${XDG_RUNTIME_DIR:-/tmp}/ganos-wallpaper-audio-${UID}.pid"
+
+if [[ "${1:-}" == "--stop" ]]; then
+    if [[ -f "${PID_FILE}" ]]; then
+        OLD_PID="$(cat "${PID_FILE}" 2>/dev/null || true)"
+        if [[ -n "${OLD_PID}" ]] && kill -0 "${OLD_PID}" 2>/dev/null; then
+            kill "${OLD_PID}" 2>/dev/null || true
+            pkill -P "${OLD_PID}" 2>/dev/null || true
+        fi
+        rm -f "${PID_FILE}"
+    fi
+    exit 0
+fi
+
+# Stop any prior instance first
+"$0" --stop 2>/dev/null || true
+
+if [[ ! -f "${AUDIO_FILE}" ]]; then
+    echo "[ganos-wallpaper-audio] Audio file not found: ${AUDIO_FILE}" >&2
+    exit 1
+fi
+
+echo "$$" > "${PID_FILE}"
+trap 'rm -f "${PID_FILE}"; exit 0' INT TERM EXIT
+
+if command -v mpv >/dev/null 2>&1; then
+    exec mpv --no-video --loop-file=inf --really-quiet --volume=45 "${AUDIO_FILE}"
+elif command -v paplay >/dev/null 2>&1; then
+    while true; do
+        paplay "${AUDIO_FILE}" 2>/dev/null || sleep 2
+    done
+elif command -v aplay >/dev/null 2>&1; then
+    while true; do
+        aplay -q "${AUDIO_FILE}" 2>/dev/null || sleep 2
+    done
+else
+    echo "[ganos-wallpaper-audio] No audio playback backend (mpv/paplay/aplay) found." >&2
+    exit 1
+fi

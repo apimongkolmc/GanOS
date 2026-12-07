@@ -1,0 +1,31 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# GanOS 27.0.0 Obsidian — Starter Edition (Lightweight Xfce) Finalization Hook
+
+set -e
+
+chmod 0755 /usr/bin/add-ganos-desktop-icon /usr/bin/calamares-install-ganos 2>/dev/null || true
+rm -f /usr/share/applications/calamares-install-debian.desktop
+
+# Replace stock Xfce default wallpaper with GanOS Obsidian Branded wallpaper cleanly
+if [ -f /usr/share/wallpapers/GanOS-Obsidian-Branded/contents/images/1920x1080.png ]; then
+    mkdir -p /usr/share/images/desktop-base /usr/share/backgrounds/xfce
+    ln -sf /usr/share/wallpapers/GanOS-Obsidian-Branded/contents/images/1920x1080.png /usr/share/backgrounds/xfce/xfce-shapes.svg 2>/dev/null || true
+    ln -sf /usr/share/wallpapers/GanOS-Obsidian-Branded/contents/images/1920x1080.png /usr/share/backgrounds/xfce/ganos-obsidian.png
+    ln -sf /usr/share/wallpapers/GanOS-Obsidian-Branded/contents/images/1920x1080.png /usr/share/images/desktop-base/default
+fi
+
+# Configure Xfce Whisker Menu default icon to official GanOS circular logo
+mkdir -p /etc/xdg/xfce4/panel
+cat > /etc/xdg/xfce4/panel/whiskermenu-1.rc <<'EOF'
+button-icon=start-here-ganos
+button-title=GanOS
+show-button-title=false
+show-button-icon=true
+show-generic-names=false
+launcher-show-name=true
+launcher-show-description=true
+EOF
+
+systemctl enable lightdm.service || true
+systemctl enable NetworkManager.service || true

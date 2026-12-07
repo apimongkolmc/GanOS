@@ -146,12 +146,14 @@ class UI:
         self.console = Console() if (HAS_RICH and sys.stdout.isatty()) else None
 
     def banner(self) -> None:
+        disclaimer = "GanOS and Debian GNU/Linux comes with ABSOLUTELY NO WARRANTY, to the extent permitted by applicable law"
         if self.console:
             self.console.print(
                 Panel.fit(
                     f"[bold magenta]Gan-Cinst[/bold magenta] [cyan]v{VERSION}[/cyan]\n"
                     f"[bold white]{OS_LABEL}[/bold white]\n"
-                    "[dim]MCrganManOS • Headless-First Server Installer (UEFI & Legacy BIOS)[/dim]",
+                    "[dim]MCrganManOS • Headless-First Server Installer (UEFI & Legacy BIOS)[/dim]\n"
+                    f"[dim]{disclaimer}[/dim]",
                     border_style="medium_purple",
                     padding=(1, 3),
                 )
@@ -160,6 +162,7 @@ class UI:
             print("=" * 72)
             print(f"  Gan-Cinst v{VERSION} — {OS_LABEL}")
             print("  MCrganManOS • Headless-First Server Installer (UEFI & Legacy BIOS)")
+            print(f"  {disclaimer}")
             print("=" * 72)
 
     def info(self, msg: str) -> None:
@@ -754,13 +757,14 @@ def execute_install(plan: InstallPlan, *, dry_run: bool) -> dict[str, tuple[bool
                 comp_results[cid] = (ok, detail)
                 (ui.ok if ok else ui.warn)(f"{COMPONENT_MAP[cid].name}: {detail}")
 
-        # 10. Install GRUB 2 bootloader (UEFI and Legacy BIOS) + Custom GanOS Obsidian GRUB Menu
-        ui.info(f"Installing GRUB 2 bootloader ({plan.boot_mode}) with GanOS Obsidian theme...")
-        if plan.boot_mode == "UEFI":
+        # 10. Install GRUB 2 bootloader (x86_64 UEFI & Legacy BIOS, or ARM64 UEFI) + Custom GanOS Obsidian GRUB Menu
+        arch = os.uname().machine
+        ui.info(f"Installing GRUB 2 bootloader ({plan.boot_mode}, {arch}) with GanOS Obsidian theme...")
+        if arch in ("aarch64", "arm64"):
             run_cmd(
                 [
                     "chroot", str(TARGET_MNT), "grub-install",
-                    "--target=x86_64-efi", "--efi-directory=/boot/efi",
+                    "--target=arm64-efi", "--efi-directory=/boot/efi",
                     "--bootloader-id=GanOS", "--recheck",
                 ],
                 dry_run=dry_run,
@@ -768,18 +772,37 @@ def execute_install(plan: InstallPlan, *, dry_run: bool) -> dict[str, tuple[bool
             run_cmd(
                 [
                     "chroot", str(TARGET_MNT), "grub-install",
-                    "--target=x86_64-efi", "--efi-directory=/boot/efi",
+                    "--target=arm64-efi", "--efi-directory=/boot/efi",
                     "--removable", "--no-nvram", "--recheck",
                 ],
                 check=False,
                 dry_run=dry_run,
             )
-        # Also install Legacy BIOS stage into bios_grub GPT partition so disk boots on Legacy BIOS too
-        run_cmd(
-            ["chroot", str(TARGET_MNT), "grub-install", "--target=i386-pc", "--recheck", plan.disk],
-            check=(plan.boot_mode != "UEFI"),
-            dry_run=dry_run,
-        )
+        else:
+            if plan.boot_mode == "UEFI":
+                run_cmd(
+                    [
+                        "chroot", str(TARGET_MNT), "grub-install",
+                        "--target=x86_64-efi", "--efi-directory=/boot/efi",
+                        "--bootloader-id=GanOS", "--recheck",
+                    ],
+                    dry_run=dry_run,
+                )
+                run_cmd(
+                    [
+                        "chroot", str(TARGET_MNT), "grub-install",
+                        "--target=x86_64-efi", "--efi-directory=/boot/efi",
+                        "--removable", "--no-nvram", "--recheck",
+                    ],
+                    check=False,
+                    dry_run=dry_run,
+                )
+            # Also install Legacy BIOS stage into bios_grub GPT partition so disk boots on Legacy BIOS too
+            run_cmd(
+                ["chroot", str(TARGET_MNT), "grub-install", "--target=i386-pc", "--recheck", plan.disk],
+                check=(plan.boot_mode != "UEFI"),
+                dry_run=dry_run,
+            )
 
         # Update initramfs and generate 6-entry GanOS GRUB config
         run_cmd(["chroot", str(TARGET_MNT), "update-initramfs", "-u", "-k", "all"], dry_run=dry_run)

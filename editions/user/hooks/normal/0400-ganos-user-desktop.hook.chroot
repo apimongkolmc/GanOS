@@ -10,14 +10,27 @@ chmod 0755 \
     /usr/bin/add-ganos-desktop-icon \
     /usr/bin/calamares-install-ganos \
     /usr/bin/ganos-wallpaper \
+    /usr/libexec/ganos-wallpaper-audio-daemon \
     /usr/libexec/ganos-oobe-app-installer \
     /usr/libexec/ganos-install-vscode-copilot-ext
 
 # Remove stock "Install Debian" desktop entry so only GanOS Local Installer / Install GanOS is shown
 rm -f /usr/share/applications/calamares-install-debian.desktop
 
-# Set GanOS-Obsidian-Branded as the default Plasma 6.7 desktop wallpaper in Breeze Dark Look-and-Feel
+# Update KInfoCenter About Distro variant cleanly for User x64 vs User ARM64
+ARCH="$(dpkg --print-architecture 2>/dev/null || uname -m)"
+if [ "${ARCH}" = "arm64" ] || [ "${ARCH}" = "aarch64" ]; then
+    USER_VARIANT="User ARM64 (MCrganManOS — Alpha 3 Pre-Release)"
+else
+    USER_VARIANT="User x64 (MCrganManOS — Alpha 3 Pre-Release)"
+fi
+if [ -f /etc/xdg/kcm-about-distrorc ]; then
+    sed -i "s|^Variant=.*|Variant=${USER_VARIANT}|" /etc/xdg/kcm-about-distrorc
+fi
+
+# Set GanOS-Obsidian-Branded as the default Plasma 6.7 desktop wallpaper in Breeze Dark & GanOS Obsidian Look-and-Feel
 for lnf_defaults in \
+    /usr/share/plasma/look-and-feel/org.kde.ganos.obsidian/contents/defaults \
     /usr/share/plasma/look-and-feel/org.kde.breezedark.desktop/contents/defaults \
     /usr/share/plasma/look-and-feel/org.kde.breeze.desktop/contents/defaults; do
     if [ -f "${lnf_defaults}" ]; then

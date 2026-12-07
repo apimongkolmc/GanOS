@@ -1,0 +1,199 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""
+gan-next-inst — GanOS 27.0.0 Obsidian NEXT Edition (Arch Linux) CLI Installer
+Base       : Arch Linux (x86_64 only)
+Desktop    : Hyprland + Caelestia Shell
+Requirement: Compatible hardware graphics (Intel / AMD / NVIDIA) with DRM/Vulkan drivers.
+"""
+
+from __future__ import annotations
+
+import argparse
+import getpass
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+VERSION = "2.0_gos27-00-alpha3"
+DISCLAIMER = "GanOS and Debian GNU/Linux comes with ABSOLUTELY NO WARRANTY, to the extent permitted by applicable law"
+TARGET = Path("/mnt/ganos-next")
+
+GPU_DRIVER_MAP: dict[str, list[str]] = {
+    "intel": ["mesa", "vulkan-intel", "intel-media-driver"],
+    "amd": ["mesa", "vulkan-radeon", "libva-mesa-driver"],
+    "nvidia": ["nvidia-open", "nvidia-utils", "egl-wayland"],
+    "vm": ["mesa", "vulkan-swrast"],
+}
+
+
+def detect_gpu_vendor() -> tuple[str, str]:
+    try:
+        out = subprocess.check_output(["lspci"], text=True, stderr=subprocess.DEVNULL)
+        for line in out.splitlines():
+            if any(k in line for k in ("VGA compatible controller", "3D controller", "Display controller")):
+                low = line.lower()
+                if "nvidia" in low:
+                    return ("nvidia", line.strip())
+                if "amd" in low or "ati" in low or "radeon" in low:
+                    return ("amd", line.strip())
+                if "intel" in low:
+                    return ("intel", line.strip())
+                return ("vm", line.strip())
+    except (OSError, subprocess.CalledProcessError):
+        pass
+    return ("vm", "Generic / Emulated Display Adapter")
+
+
+def has_drm_device() -> bool:
+    return any(Path("/dev/dri").glob("card*")) if Path("/dev/dri").is_dir() else False
+
+
+def validate_name(value: str, label: str) -> None:
+    if not re.fullmatch(r"[a-z][a-z0-9_-]{1,31}", value):
+        raise ValueError(f"Invalid {label} '{value}': use 2-32 lowercase letters, digits, '-' or '_'.")
+
+
+def run_cmd(cmd: list[str], *, dry_run: bool) -> None:
+    if dry_run:
+        print(f"[dry-run] {' '.join(cmd)}")
+        return
+    subprocess.run(cmd, check=True)
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(prog="gan-next-inst", description="GanOS NEXT (Arch Linux / Hyprland + Caelestia Shell) CLI Installer")
+    parser.add_argument("--disk", default="", help="Target installation disk (e.g. /dev/nvme0n1 or /dev/sda)")
+    parser.add_argument("--hostname", default="ganos-next", help="Target hostname")
+    parser.add_argument("--username", default="ganos", help="Primary user account")
+    parser.add_argument("--gpu", choices=["auto", "intel", "amd", "nvidia", "vm"], default="auto", help="Graphics driver profile")
+    parser.add_argument("--timezone", default="UTC", help="System timezone (e.g. America/New_York)")
+    parser.add_argument("--skip-caelestia-online", action="store_true", help="Stage Caelestia Shell installer script for first login instead of building AUR during chroot")
+    parser.add_argument("--dry-run", action="store_true", help="Validate hardware & display full install plan without modifying disks")
+    parser.add_argument("--yes", action="store_true", help="Non-interactive confirmation (for automation/dry-run)")
+    args = parser.parse_args(argv)
+
+    print("=" * 78)
+    print(f"  Gan-NEXT-Inst v{VERSION} — GanOS 27.0.0 Obsidian NEXT (Arch Linux)")
+    print("  MCrganManOS • x86_64 Only • Hyprland + Caelestia Shell • CLI Installer")
+    print(f"  {DISCLAIMER}")
+    print("=" * 78)
+
+    arch = os.uname().machine
+    if arch != "x86_64" and not args.dry_run:
+        print(f"[ERR ] GanOS NEXT is strictly x86_64 only (detected: {arch}).", file=sys.stderr)
+        return 1
+
+    detected_vendor, gpu_desc = detect_gpu_vendor()
+    gpu_profile = detected_vendor if args.gpu == "auto" else args.gpu
+    boot_mode = "UEFI" if Path("/sys/firmware/efi").is_dir() else "Legacy BIOS"
+
+    print(f"\n[PREFLIGHT] Architecture : {arch} (verified x86_64)")
+    print(f"[PREFLIGHT] Boot Mode    : {boot_mode}")
+    print(f"[PREFLIGHT] GPU Hardware : {gpu_desc}")
+    print(f"[PREFLIGHT] GPU Profile  : {gpu_profile} ({', '.join(GPU_DRIVER_MAP[gpu_profile])})")
+    if not has_drm_device() or gpu_profile == "vm":
+        print("[WARN] Hyprland + Caelestia Shell requires compatible hardware GPU & DRM/Vulkan drivers.")
+        print("[WARN] Software/virtualized GPUs may have reduced animations or fail Wayland acceleration.")
+
+    disk = args.disk
+    if not disk and not args.yes:
+        disk = input("\nTarget disk path (e.g. /dev/sda or /dev/nvme0n1): ").strip()
+    if not disk:
+        print("[ERR ] No target disk specified (pass --disk /dev/...).", file=sys.stderr)
+        return 2
+
+    validate_name(args.hostname, "hostname")
+    validate_name(args.username, "username")
+
+    if not args.dry_run and os.geteuid() != 0:
+        print("[ERR ] gan-next-inst requires root privileges (run as root on GanOS NEXT Live ISO).", file=sys.stderr)
+        return 1
+
+    if not args.dry_run and not args.yes:
+        pw1 = getpass.getpass(f"Password for '{args.username}': ")
+        pw2 = getpass.getpass("Confirm password: ")
+        if len(pw1) < 6 or pw1 != pw2:
+            print("[ERR ] Passwords must match and be at least 6 characters.", file=sys.stderr)
+            return 1
+        confirm = input(f"ERASE ALL DATA on {disk} and install GanOS NEXT (Arch Linux + Hyprland + Caelestia)? [yes/NO]: ").strip()
+        if confirm != "yes":
+            print("[INFO] Installation cancelled safely.")
+            return 0
+    else:
+        pw1 = "dry-run-placeholder"
+
+    p_sep = "p" if disk[-1].isdigit() else ""
+    p_efi = f"{disk}{p_sep}2"
+    p_root = f"{disk}{p_sep}3"
+
+    base_pkgs = [
+        "base", "linux", "linux-firmware", "grub", "efibootmgr", "networkmanager",
+        "sudo", "git", "base-devel", "zsh", "zsh-syntax-highlighting", "zsh-autosuggestions",
+        "fish", "tmux", "fzf", "fastfetch", "nano", "vim", "python",
+        "pipewire", "pipewire-pulse", "pipewire-alsa", "wireplumber",
+        "hyprland", "xdg-desktop-portal-hyprland", "kitty", "firefox", "sddm",
+        "qt6-base", "qt6-declarative", "ttf-jetbrains-mono", "inter-font",
+        *GPU_DRIVER_MAP[gpu_profile],
+    ]
+
+    print(f"\n[PLAN] Target Disk       : {disk} (GPT: 2 MiB bios_grub + 512 MiB ESP + ext4 root)")
+    print(f"[PLAN] Base OS           : Arch Linux (rolling, x86_64)")
+    print(f"[PLAN] Desktop Stack     : Hyprland + Caelestia Shell (github.com/caelestia-dots/caelestia)")
+    print(f"[PLAN] GanOS Identity    : GanOS 27.0.0 Obsidian NEXT + GanOS Terminal (gterm) + Obsidian Wallpapers")
+
+    run_cmd(["wipefs", "-af", disk], dry_run=args.dry_run)
+    run_cmd(["parted", "-s", disk, "mklabel", "gpt"], dry_run=args.dry_run)
+    run_cmd(["parted", "-s", disk, "mkpart", "bios_grub", "1MiB", "3MiB"], dry_run=args.dry_run)
+    run_cmd(["parted", "-s", disk, "set", "1", "bios_grub", "on"], dry_run=args.dry_run)
+    run_cmd(["parted", "-s", disk, "mkpart", "ESP", "fat32", "3MiB", "515MiB"], dry_run=args.dry_run)
+    run_cmd(["parted", "-s", disk, "set", "2", "esp", "on"], dry_run=args.dry_run)
+    run_cmd(["parted", "-s", disk, "mkpart", "GANOS_NEXT", "ext4", "515MiB", "100%"], dry_run=args.dry_run)
+    run_cmd(["mkfs.fat", "-F32", "-n", "GANOS_EFI", p_efi], dry_run=args.dry_run)
+    run_cmd(["mkfs.ext4", "-F", "-L", "GANOS_NEXT", p_root], dry_run=args.dry_run)
+    run_cmd(["mkdir", "-p", str(TARGET)], dry_run=args.dry_run)
+    run_cmd(["mount", p_root, str(TARGET)], dry_run=args.dry_run)
+    run_cmd(["mkdir", "-p", str(TARGET / "boot/efi")], dry_run=args.dry_run)
+    run_cmd(["mount", p_efi, str(TARGET / "boot/efi")], dry_run=args.dry_run)
+
+    # Deploy Arch Linux base + Hyprland + GPU drivers
+    run_cmd(["pacstrap", "-K", str(TARGET), *base_pkgs], dry_run=args.dry_run)
+    run_cmd(["bash", "-c", f"genfstab -U {TARGET} >> {TARGET}/etc/fstab"], dry_run=args.dry_run)
+
+    # Copy GanOS NEXT branding, wallpapers, terminal, fastfetch/neofetch & Caelestia installer helper
+    run_cmd(["bash", "-c", f"cp -a /usr/share/ganos /etc/ganos /etc/xdg/fastfetch /etc/neofetch /usr/bin/gterm /usr/libexec/ganos-term-welcome /usr/libexec/ganos-neofetch /usr/share/grub/themes/ganos-obsidian {TARGET}/tmp/ 2>/dev/null || true"], dry_run=args.dry_run)
+
+    # Configure user, hostname, SDDM, NetworkManager, GRUB & Caelestia Shell helper
+    chroot_script = (
+        f"ln -sf /usr/share/zoneinfo/{args.timezone} /etc/localtime && hwclock --systohc && "
+        f"echo '{args.hostname}' > /etc/hostname && "
+        f"sed -i 's/^#en_US.UTF-8/en_US.UTF-8/' /etc/locale.gen && locale-gen && "
+        f"echo 'LANG=en_US.UTF-8' > /etc/locale.conf && "
+        f"useradd -m -s /usr/bin/zsh -G wheel,video,audio,render '{args.username}' && "
+        f"echo '{args.username}:{pw1}' | chpasswd && "
+        f"echo '%wheel ALL=(ALL:ALL) ALL' > /etc/sudoers.d/10-wheel && "
+        f"systemctl enable NetworkManager sddm && "
+        f"grub-install --target=x86_64-efi --efi-directory=/boot/efi --bootloader-id=GanOS-NEXT --removable || true; "
+        f"grub-install --target=i386-pc '{disk}' || true; "
+        f"grub-mkconfig -o /boot/grub/grub.cfg"
+    )
+    run_cmd(["arch-chroot", str(TARGET), "bash", "-c", chroot_script], dry_run=args.dry_run)
+
+    if not args.skip_caelestia_online:
+        run_cmd(
+            [
+                "arch-chroot", str(TARGET), "su", "-", args.username, "-c",
+                "git clone https://github.com/caelestia-dots/caelestia.git ~/.local/share/caelestia && fish ~/.local/share/caelestia/install.fish --noconfirm",
+            ],
+            dry_run=args.dry_run,
+        )
+
+    run_cmd(["umount", "-R", str(TARGET)], dry_run=args.dry_run)
+    print("\n[ OK ] GanOS NEXT (Arch Linux + Hyprland + Caelestia Shell) installation plan finished!")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

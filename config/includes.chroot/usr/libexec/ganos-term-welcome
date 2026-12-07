@@ -379,6 +379,9 @@ def main() -> int:
     out_lines.append(
         f"  {dim}Tip: 'gterm status' • 'gterm config pokemonui true|false' • 'gterm config bettertmnal true|false' • 'gterm tmux'{rst}"
     )
+    out_lines.append(
+        f"  {dim}GanOS and Debian GNU/Linux comes with ABSOLUTELY NO WARRANTY, to the extent permitted by applicable law{rst}"
+    )
     out_lines.append("")
 
     for line in out_lines:

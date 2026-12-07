@@ -1,6 +1,6 @@
 [General]
 AccentColor=124,58,237
-ColorScheme=BreezeDark
+ColorScheme=GanOSObsidian
 Name=GanOS Obsidian
 fixed=JetBrains Mono,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
 font=Inter,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
@@ -8,8 +8,11 @@ menuFont=Inter,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
 smallestReadableFont=Inter,8,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
 toolBarFont=Inter,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
 
+[Icons]
+Theme=GanOS-Obsidian
+
 [KDE]
-LookAndFeelPackage=org.kde.breezedark.desktop
+LookAndFeelPackage=org.kde.ganos.obsidian
 widgetStyle=Breeze
 
 [WM]

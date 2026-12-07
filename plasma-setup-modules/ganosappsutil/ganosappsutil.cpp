@@ -4,6 +4,7 @@
 
 #include <QFile>
 #include <QRegularExpression>
+#include <QSysInfo>
 #include <QTextStream>
 
 using namespace Qt::StringLiterals;
@@ -17,6 +18,11 @@ GanosAppsUtil::GanosAppsUtil(QObject *parent)
 bool GanosAppsUtil::cpuHasSse41() const
 {
     return m_cpuHasSse41;
+}
+
+bool GanosAppsUtil::isArm64() const
+{
+    return m_isArm64;
 }
 
 QString GanosAppsUtil::cpuModelName() const
@@ -56,7 +62,16 @@ QString GanosAppsUtil::logOutput() const
 
 void GanosAppsUtil::detectCpuCapabilities()
 {
-    m_cpuModelName = u"x86_64 Processor"_s;
+    const QString arch = QSysInfo::currentCpuArchitecture().toLower();
+    m_isArm64 = (arch == u"arm64"_s || arch == u"aarch64"_s);
+    const QByteArray archOverride = qgetenv("GANOS_TEST_ARCH");
+    if (archOverride == "arm64" || archOverride == "aarch64") {
+        m_isArm64 = true;
+    } else if (archOverride == "amd64" || archOverride == "x86_64") {
+        m_isArm64 = false;
+    }
+
+    m_cpuModelName = m_isArm64 ? u"ARM64 / AArch64 Processor"_s : u"x86_64 Processor"_s;
     m_cpuHasSse41 = false;
 
     QFile cpuInfo(u"/proc/cpuinfo"_s);
@@ -66,7 +81,7 @@ void GanosAppsUtil::detectCpuCapabilities()
         static const QRegularExpression wsRe(u"\\s+"_s);
 
         for (const QString &line : lines) {
-            if (line.startsWith(u"model name"_s)) {
+            if (line.startsWith(u"model name"_s) || line.startsWith(u"Model"_s)) {
                 const qsizetype colonIdx = line.indexOf(u':');
                 if (colonIdx >= 0) {
                     const QString model = line.mid(colonIdx + 1).trimmed();
@@ -74,7 +89,7 @@ void GanosAppsUtil::detectCpuCapabilities()
                         m_cpuModelName = model;
                     }
                 }
-            } else if (line.startsWith(u"flags"_s)) {
+            } else if (!m_isArm64 && line.startsWith(u"flags"_s)) {
                 const qsizetype colonIdx = line.indexOf(u':');
                 if (colonIdx >= 0) {
                     const QStringList flags = line.mid(colonIdx + 1).split(wsRe, Qt::SkipEmptyParts);
@@ -88,7 +103,7 @@ void GanosAppsUtil::detectCpuCapabilities()
     }
 
     const QByteArray overrideEnv = qgetenv("GANOS_TEST_SSE41");
-    if (overrideEnv == "1") {
+    if (!m_isArm64 && overrideEnv == "1") {
         m_cpuHasSse41 = true;
     } else if (overrideEnv == "0") {
         m_cpuHasSse41 = false;

@@ -15,6 +15,7 @@ class GanosAppsUtil : public QObject
     QML_SINGLETON
 
     Q_PROPERTY(bool cpuHasSse41 READ cpuHasSse41 CONSTANT)
+    Q_PROPERTY(bool isArm64 READ isArm64 CONSTANT)
     Q_PROPERTY(QString cpuModelName READ cpuModelName CONSTANT)
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
     Q_PROPERTY(bool installCompleted READ installCompleted NOTIFY installCompletedChanged)
@@ -27,6 +28,7 @@ public:
     explicit GanosAppsUtil(QObject *parent = nullptr);
 
     [[nodiscard]] bool cpuHasSse41() const;
+    [[nodiscard]] bool isArm64() const;
     [[nodiscard]] QString cpuModelName() const;
     [[nodiscard]] bool busy() const;
     [[nodiscard]] bool installCompleted() const;
@@ -51,6 +53,7 @@ private:
     void handleProcessOutput(const QString &chunk);
 
     bool m_cpuHasSse41{false};
+    bool m_isArm64{false};
     QString m_cpuModelName;
     bool m_busy{false};
     bool m_installCompleted{false};

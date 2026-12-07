@@ -12,6 +12,7 @@ pipewire
 pipewire-pulse
 pipewire-alsa
 wireplumber
+pulseaudio-utils
 alsa-utils
 udisks2
 upower

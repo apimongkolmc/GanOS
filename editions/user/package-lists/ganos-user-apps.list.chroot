@@ -5,8 +5,13 @@
 # inside the KDE Plasma 6.7 OOBE wizard (`org.kde.plasmasetup.ganosapps`),
 # never in Calamares.
 
-# Web Browser: Mainline Mozilla Firefox (via official packages.mozilla.org APT repository)
+# Web Browser: Official Mozilla Firefox on amd64; Debian Forky Firefox ESR on arm64
+#if ARCHITECTURES amd64
 firefox
+#endif
+#if ARCHITECTURES arm64
+firefox-esr
+#endif
 
 # Office Suite: LibreOffice with native KDE Frameworks 6 / Plasma Breeze integration
 libreoffice

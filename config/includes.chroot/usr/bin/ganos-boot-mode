@@ -54,7 +54,11 @@ case "${cmd}" in
 
         if [[ "${cmd}" == "gui" ]]; then
             echo "gui" > "${MODE_FILE}"
-            PLY_TARGET="ganos-gui"
+            if [[ -d /usr/share/plymouth/themes/ganos-uefi ]]; then
+                PLY_TARGET="ganos-uefi"
+            else
+                PLY_TARGET="ganos-gui"
+            fi
             CMDLINE="quiet splash"
         else
             echo "cli" > "${MODE_FILE}"

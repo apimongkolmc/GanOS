@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=GanOS Desktop Customizer
+GenericName=Wallpapers, Animations & Terminal Settings
+Comment=Switch GanOS Obsidian & Agnes Tachyon wallpapers, toggle animations/sound, and configure GanOS Terminal
+Exec=konsole -e sh -c 'ganos-wallpaper list; echo ""; ganos-wallpaper status; echo ""; gterm status; echo ""; echo "Commands: ganos-wallpaper set <name> | animations on|off | sound on|off | gterm config pokemonui true|false"; exec ${SHELL:-/usr/bin/zsh}'
+Icon=ganos-logo
+Terminal=false
+Categories=Settings;DesktopSettings;Qt;KDE;
+Keywords=ganos;wallpaper;agnes;tachyon;theme;pokemon;gterm;

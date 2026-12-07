@@ -1,30 +1,37 @@
-# GanOS 27.0.0 Obsidian — Known Technical Limitations & Honest Implementation Notes
+# GanOS 27.0.0 Obsidian (Alpha 3) — Known Technical Limitations & Honest Implementation Notes
 
-In accordance with GanOS Development Rules, this document transparently explains every platform or upstream limitation encountered in **GanOS 27.0.0 Obsidian (Alpha 2)** and the compatible solution implemented.
+In accordance with GanOS Implementation Rules (#8–#10), this document transparently reports every technical, packaging, or hardware verification limitation in **GanOS 27.0.0 Obsidian — Alpha 3** alongside the compatible implementation provided.
 
 ---
 
-## 1. GRUB 2 (`2.14`) Mouse Support, `SPACE`, and `TAB` Key Bindings
-- **Technical Limitation:** Upstream GNU GRUB 2 (`grub-common 2.14` in Debian 14 Forky) does **not** ship a mouse cursor/pointer input driver for `gfxmenu` on either UEFI or Legacy BIOS. Additionally, GRUB 2's built-in menu loop binds `ENTER` to boot/select, `UP`/`DOWN` to move, `E` to edit entry configs, and `C` to open the GRUB command line — remapping `SPACE` or `TAB` requires compiling and maintaining a forked GRUB binary, which breaks UEFI Secure Boot (`shim-signed`) and violates Debian package maintainability.
+## 1. Raspberry Pi Edition (Physical Hardware Unverified)
+- **Status:** Complete build pipeline (`editions/raspberry-pi/build-rpi-image.sh`), firmware boot files (`config.txt`, `cmdline.txt`), server-oriented Debian 14 Forky ARM64 base, and Raspberry Pi installer (`gan-pi-inst` supporting optional desktop & server components) are implemented and packaged as `ganos-27.0.0-alpha3-raspberry-pi-arm64.img.zst`.
+- **Honest Limitation:** No physical Raspberry Pi 4B / Pi 5 board was available during Alpha 3 for bare-metal HDMI/KMS, onboard Wi-Fi/Bluetooth, or SD/NVMe boot verification. Treat the Alpha 3 Raspberry Pi image as an experimental pre-release until tested on real hardware.
+
+## 2. GanOS NEXT (Arch Linux — Hyprland + Caelestia Shell)
+- **Hardware Requirement:** Hyprland + Caelestia Shell requires a compatible hardware GPU (Intel, AMD, or NVIDIA with DRM/KMS and Vulkan/OpenGL acceleration). Virtualized or legacy GPUs without hardware acceleration may fail to launch Hyprland or exhibit degraded animation performance.
+- **Caelestia Shell Build Step:** Upstream Caelestia Shell (`caelestia-shell` / `quickshell`) is distributed via AUR and upstream GitHub (`github.com/caelestia-dots/caelestia`), not Arch's official binary `[extra]` repository. The live GanOS NEXT ISO ships Arch Linux + Hyprland + GanOS Obsidian branding + `gan-next-inst`, and `gan-next-inst` pulls and installs Caelestia Shell during installation (requires an active internet connection unless `--skip-caelestia-online` is passed).
+
+## 3. Neofetch on Debian 14 Forky vs Debian 12 Legacy
+- **Technical Limitation:** Upstream `neofetch` was archived in April 2024 and removed from Debian repositories after Debian 12 Bookworm (it is not available in Debian 14 Forky APT).
 - **Compatible Implementation:**
-  - Stock Debian signed GRUB 2 (`shim-signed` + `grub-efi-amd64-signed` + `grub-pc-bin`) is preserved for full UEFI Secure Boot and Legacy BIOS compatibility.
-  - The custom **GanOS Obsidian GRUB 2 theme** (`/usr/share/grub/themes/ganos-obsidian/`) provides the exact split layout (**GanOS logo on the left, boot menu on the right**) and all **6 exact menu entries** with instant numeric hotkeys (`1`–`6`), arrow navigation, `ENTER` selection, and `E` config editing.
-  - **Future Path for Mouse Support:** An optional UEFI-only rEFInd chainload target can be explored in a later release for systems whose UEFI firmware provides a native EFI Simple Pointer protocol.
+  - **Debian 12 Legacy** installs native `neofetch` from Debian Bookworm APT configured via `/etc/neofetch/config.conf` using GanOS's original circular orbital ASCII logo (`/usr/share/ganos/ascii/ganos-logo-neofetch.txt`).
+  - **Debian 14 Forky editions (`User x64`, `User ARM64`, `Server`, `Starter`, `Raspberry Pi`) & Arch (`NEXT`)** ship native `fastfetch` configured with `/usr/share/ganos/ascii/ganos-logo.txt` PLUS `/usr/local/bin/neofetch` (`/usr/libexec/ganos-neofetch`) and `/etc/neofetch/config.conf` so both `fastfetch` and `neofetch` render the exact original GanOS ASCII logo and Alpha 3 system fields cleanly.
 
-## 2. FileZilla Server Optional Component on Debian 14 Forky
-- **Technical Limitation:** `filezilla-server` is **not** available in Debian 14 Forky APT repositories (only the desktop client `filezilla` is packaged in Debian). The FileZilla Project distributes Linux `x86_64` `.deb` installers through dynamic download tokens on `filezilla-project.org` targeting Debian 11/12.
-- **Compatible Implementation:** `gan-cinst` keeps **FileZilla Server** as a dedicated optional server component without silently replacing it with another FTP daemon. Users can supply the official downloaded `.deb` directly via `sudo gan-cinst --components-only --components filezilla-server --filezilla-deb /path/to/FileZilla_Server.deb` for validated installation and dependency checks.
+## 4. User ARM64 Web Browser & Proprietary App Availability
+- **Firefox:** Mozilla's upstream APT repository (`packages.mozilla.org`) currently publishes `amd64`/`i386` packages only (HTTP 404 on `binary-arm64`). Therefore **User x64** installs mainline Mozilla `firefox` while **User ARM64** installs Debian 14 Forky's native `firefox-esr`.
+- **Discord & Spotify on ARM64:** Official Discord and Spotify do not publish native Linux ARM64 packages. Per GanOS Alpha 3 specifications, **User ARM64** provides **Vesktop** in place of Discord and omits Spotify cleanly inside the Plasma 6.7 OOBE App Catalogue.
 
-## 3. Uploaded Wallpaper Animation & Agnes Tachyon Dance Option
-- **Uploaded GIF Format Note:** The attached preview file `1796563791237.gif` arrived as a single-frame `640×360` PNG image. To deliver genuine smooth animated wallpapers, `scripts/generate-all-assets.py` synthesizes seamless 24-frame `1280×720` looping animated `.gif` versions of both the **Obsidian Branded** and **Obsidian No-Branding** wallpapers (paired with `1920×1080` static PNG fallbacks and `ganos-wallpaper animations off`).
-- **Agnes Tachyon Dance Wallpaper:** Because no third-party sprite/GIF source file was attached and copyrighted anime sprites cannot be redistributed without source rights, GanOS ships an original pixel-art chibi scientist-racer dance loop as the **`GanOS-AgnesTachyon-Dance`** desktop wallpaper option (strictly desktop wallpaper only — never a screensaver or installer welcome screen), plus a 1-command drop-in tool (`ganos-wallpaper set-agnes /path/to/custom.gif`) to substitute any custom GIF seamlessly.
+## 5. GRUB 2 (`2.14`) Controls & Mouse Input
+- **Technical Limitation:** Upstream GNU GRUB 2 (`grub-common 2.14`) does not ship a `gfxmenu` mouse cursor driver and binds `ENTER`, arrow keys, `E`, and `C`. Forking GRUB breaks UEFI Secure Boot (`shim-signed`).
+- **Compatible Implementation:** Stock signed GRUB 2 (`shim-signed`) is preserved across UEFI and Legacy BIOS with the custom GanOS Obsidian split theme (GanOS logo left, exact 6 entries right) and instant numeric hotkeys (`1`–`6`).
 
-## 4. ISO Distribution (> 2 GiB GitHub Releases Limit & Google Drive)
-- **Technical Limitation:** GitHub Releases enforces a strict **2.0 GiB** per-asset file size cap. While **GanOS Server Edition** (`ganos-27.0.0-alpha2-server-x86_64.iso.zst`) fits cleanly as a single `.iso.zst` asset, **GanOS User Edition** (with KDE Plasma 6.7, LibreOffice, Firefox, VLC, firmware, and wallpapers) exceeds 2.0 GiB even after Zstandard compression.
-- **Compatible Implementation:**
-  - Both editions are compressed with **Zstandard (`.iso.zst`)** and verified with `zstd -t` + `sha256sum`.
-  - Any `.iso.zst` exceeding `1.9 GiB` is packaged into lossless store-mode (`-mx=0`) multi-volume `.7z` parts for GitHub Releases alongside `.sha256` verification files, with single-file Google Drive mirror upload instructions documented for maintainers (Google Drive credentials are not mounted in automated CI).
+## 6. FileZilla Server Optional Component (`gan-cinst`)
+- **Technical Limitation:** `filezilla-server` is not packaged in Debian 14 Forky APT (only the desktop client `filezilla` is packaged).
+- **Compatible Implementation:** `gan-cinst` preserves FileZilla Server as an explicit optional component via `--filezilla-deb /path/to/FileZilla_Server.deb` without silently replacing it with another FTP daemon.
 
-## 5. Platform Scope: PRoot & Raspberry Pi
-- **PRoot:** Implemented strictly as an unprivileged **userspace environment** (`proot/start-ganos-proot.sh` + `scripts/build-proot-rootfs.sh`), not bare-metal boot support.
-- **Raspberry Pi (`arm64`):** Kept strictly separated in [`platforms/raspberry-pi/`](../platforms/raspberry-pi/README.md) and **not** claimed complete because no physical Raspberry Pi hardware was available for real hardware verification.
+## 7. Agnes Tachyon Dance Desktop Wallpaper Assets
+- **Asset & Sound Policy:** Ships an original pixel-art chibi scientist-racer dance desktop wallpaper (`1280×720` animated GIF + `1920×1080` static fallback) paired with an original synthesized looping upbeat synth track (`dance-loop.wav`). **Sound is strictly disabled by default (`sound=false`)** and can be toggled via `ganos-wallpaper sound on|off`. Users can drop in custom files at any time via `ganos-wallpaper set-agnes <file.gif>` and `ganos-wallpaper set-agnes-audio <file>`.
+
+## 8. ISO Distribution (> 2 GiB GitHub Releases Cap)
+- GitHub Releases enforces a strict `2.0 GiB` per-asset cap. All editions are compressed with Zstandard (`.zst`) and verified with `zstd -t` + `sha256sum`. Any `.iso.zst` exceeding `1.9 GiB` (such as full KDE Plasma `User x64` / `User ARM64`) is packaged into lossless store-mode (`-mx=0`) multi-volume `.7z.001`/`.7z.002` parts alongside `.sha256` verification files.

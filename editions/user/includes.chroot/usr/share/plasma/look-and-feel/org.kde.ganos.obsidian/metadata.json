@@ -1,0 +1,17 @@
+{
+    "KPackageStructure": "Plasma/LookAndFeel",
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "MCrganMan / GanOS Project"
+            }
+        ],
+        "Category": "Global Themes (Plasma 6)",
+        "Description": "Official GanOS 27.0.0 Obsidian Global Theme with Obsidian Dark colors, GanOS-Obsidian icons, and Inter typography",
+        "Id": "org.kde.ganos.obsidian",
+        "License": "GPL-3.0-or-later",
+        "Name": "GanOS Obsidian",
+        "Version": "27.0.0",
+        "Website": "https://github.com/apimongkolmc/GanOS"
+    }
+}

@@ -1,12 +1,14 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
-# GanOS 27.0.0 Obsidian — GRUB Obsidian Theme, Dual Boot Screens & Safe Mode Hook
+# GanOS 27.0.0 Obsidian (Alpha 3) — GRUB Obsidian Theme, Dual UEFI/BIOS Boot Screens & Safe Mode Hook
 
 set -e
 
 chmod 0755 \
     /etc/initramfs-tools/hooks/ganos-boot-mode \
+    /etc/initramfs-tools/hooks/ganos-plymouth-firmware \
     /etc/initramfs-tools/scripts/init-top/00-ganos-cli-banner \
+    /etc/initramfs-tools/scripts/init-top/10-ganos-plymouth-firmware \
     /etc/grub.d/09_ganos_menu \
     /usr/libexec/ganos-welcome-banner \
     /usr/libexec/ganos-safemode-guard \
@@ -38,7 +40,9 @@ for stock_script in /etc/grub.d/10_linux /etc/grub.d/30_uefi-firmware; do
     fi
 done
 
-# Configure Plymouth boot screen when Plymouth is installed (User Edition)
+# Configure Plymouth boot screen when Plymouth is installed
+# Default is ganos-uefi (two-step BGRT + no-logo), and 10-ganos-plymouth-firmware
+# automatically selects ganos-bios on Legacy BIOS and ganos-cli when boot-mode=cli!
 if command -v plymouth-set-default-theme >/dev/null 2>&1; then
     BOOT_MODE="gui"
     if [ -f /etc/ganos/boot-mode ]; then
@@ -46,6 +50,8 @@ if command -v plymouth-set-default-theme >/dev/null 2>&1; then
     fi
     if [ "${BOOT_MODE}" = "cli" ]; then
         plymouth-set-default-theme ganos-cli || true
+    elif [ -d /usr/share/plymouth/themes/ganos-uefi ]; then
+        plymouth-set-default-theme ganos-uefi || true
     else
         plymouth-set-default-theme ganos-gui || true
     fi
@@ -55,7 +61,7 @@ fi
 systemctl enable ganos-welcome-banner.service || true
 systemctl enable ganos-safemode.service || true
 
-# Rebuild initramfs so boot screens and CLI banner are embedded
+# Rebuild initramfs so UEFI/BIOS Plymouth themes and CLI banner are embedded
 if command -v update-initramfs >/dev/null 2>&1; then
     update-initramfs -u -k all
 fi

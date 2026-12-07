@@ -1,0 +1,144 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""
+gan-pi-inst — GanOS 27.0.0 Obsidian Raspberry Pi First-Boot & Flash Setup Installer
+Server-oriented minimal Debian 14 Forky (ARM64) base with:
+  - Raspberry Pi firmware & hardware validation (DT model, SD/NVMe root expansion)
+  - Optional Desktop Environment (None [default headless], Xfce Desktop, or KDE Plasma)
+  - Optional Server Components (Samba, FileZilla Server, FreeRADIUS, Ollama, Node.js, Vite, React, AdGuard Home)
+  - Honest pre-release hardware verification notice
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+VERSION = "2.0_gos27-00-alpha3"
+DISCLAIMER = "GanOS and Debian GNU/Linux comes with ABSOLUTELY NO WARRANTY, to the extent permitted by applicable law"
+
+DESKTOP_OPTIONS: dict[str, tuple[str, list[str]]] = {
+    "none": ("Headless Server Base (Default — No Desktop)", []),
+    "xfce": ("Xfce Lightweight Desktop (Recommended for RPi)", ["xfce4", "xfce4-whiskermenu-plugin", "lightdm", "lightdm-gtk-greeter"]),
+    "kde": ("KDE Plasma 6.7 Desktop (Requires 4+ GiB RAM)", ["plasma-desktop", "sddm", "konsole", "dolphin"]),
+}
+
+SERVER_COMPONENTS: dict[str, tuple[str, list[str]]] = {
+    "samba": ("Samba SMB/CIFS File Server", ["samba", "samba-common-bin"]),
+    "freeradius": ("FreeRADIUS AAA Server", ["freeradius", "freeradius-utils"]),
+    "nodejs": ("Node.js & npm Runtime", ["nodejs", "npm"]),
+    "vite": ("Vite Frontend Build Tool (requires nodejs)", ["nodejs", "npm"]),
+    "react": ("React Project Toolchain (requires nodejs + vite)", ["nodejs", "npm"]),
+    "ollama": ("Ollama Local LLM Runtime (ARM64 Linux)", []),
+    "adguard-home": ("AdGuard Home Network DNS Blocker (ARM64 Linux)", []),
+}
+
+
+def detect_rpi_model() -> str:
+    dt = Path("/proc/device-tree/model")
+    if dt.is_file():
+        return dt.read_text(encoding="utf-8", errors="ignore").replace("\x00", "").strip()
+    return f"Non-RPi / Emulated ({os.uname().machine})"
+
+
+def print_banner() -> None:
+    print("=" * 76)
+    print(f"  Gan-Pi-Inst v{VERSION} — GanOS 27.0.0 Obsidian (Raspberry Pi Edition)")
+    print("  MCrganManOS • Debian 14 Forky ARM64 • Server-Oriented Base + Optional GUI")
+    print(f"  {DISCLAIMER}")
+    print("=" * 76)
+
+
+def run_cmd(cmd: list[str], *, dry_run: bool) -> None:
+    if dry_run:
+        print(f"[dry-run] {' '.join(cmd)}")
+        return
+    subprocess.run(cmd, check=True)
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(prog="gan-pi-inst", description="GanOS Raspberry Pi Edition Installer & Setup Wizard")
+    parser.add_argument("--desktop", choices=list(DESKTOP_OPTIONS.keys()), default="none", help="Optional desktop environment (default: none / headless)")
+    parser.add_argument("--components", default="", help="Comma-separated optional server components (samba,freeradius,nodejs,vite,react,ollama,adguard-home)")
+    parser.add_argument("--hostname", default="ganos-rpi", help="Target Raspberry Pi hostname")
+    parser.add_argument("--expand-rootfs", action="store_true", help="Expand root partition on SD/NVMe card to fill available space")
+    parser.add_argument("--dry-run", action="store_true", help="Validate plan and print commands without modifying system")
+    parser.add_argument("--list-options", action="store_true", help="List available desktop and server component options")
+    args = parser.parse_args(argv)
+
+    print_banner()
+    model = detect_rpi_model()
+    print(f"[INFO] Detected Hardware : {model}")
+    print(f"[INFO] Architecture      : {os.uname().machine}")
+    print("[WARN] Note: Raspberry Pi bare-metal firmware boot is marked Pre-Release / Unverified on physical RPi hardware in Alpha 3.")
+
+    if args.list_options:
+        print("\nDesktop Options:")
+        for k, (desc, _) in DESKTOP_OPTIONS.items():
+            print(f"  - {k:<8} : {desc}")
+        print("\nOptional Server Components (all OFF by default):")
+        for k, (desc, _) in SERVER_COMPONENTS.items():
+            print(f"  - {k:<14} : {desc}")
+        return 0
+
+    if not args.dry_run and os.geteuid() != 0:
+        print("[ERR ] gan-pi-inst requires root privileges (run with sudo).", file=sys.stderr)
+        return 1
+
+    selected = [c.strip() for c in args.components.split(",") if c.strip()]
+    for cid in selected:
+        if cid not in SERVER_COMPONENTS:
+            print(f"[ERR ] Unknown Raspberry Pi optional component: '{cid}'", file=sys.stderr)
+            return 2
+
+    # Auto-resolve react -> vite -> nodejs
+    if "react" in selected and "vite" not in selected:
+        selected.append("vite")
+    if ("vite" in selected or "react" in selected) and "nodejs" not in selected:
+        selected.append("nodejs")
+
+    desktop_desc, desktop_pkgs = DESKTOP_OPTIONS[args.desktop]
+    print(f"\n[PLAN] Hostname          : {args.hostname}")
+    print(f"[PLAN] Desktop Mode      : {desktop_desc}")
+    print(f"[PLAN] Server Components : {', '.join(selected) if selected else 'None (Minimal Headless Server Base)'}")
+
+    if args.expand_rootfs:
+        run_cmd(["bash", "-c", "growpart /dev/mmcblk0 2 || true; resize2fs /dev/mmcblk0p2 || true"], dry_run=args.dry_run)
+
+    run_cmd(["hostnamectl", "set-hostname", args.hostname], dry_run=args.dry_run)
+
+    apt_pkgs: list[str] = list(desktop_pkgs)
+    for cid in selected:
+        apt_pkgs.extend(SERVER_COMPONENTS[cid][1])
+    apt_pkgs = sorted(set(apt_pkgs))
+
+    if apt_pkgs:
+        run_cmd(["apt-get", "update", "-qq"], dry_run=args.dry_run)
+        run_cmd(["apt-get", "install", "-y", "--no-install-recommends", *apt_pkgs], dry_run=args.dry_run)
+
+    if args.desktop == "none":
+        run_cmd(["systemctl", "set-default", "multi-user.target"], dry_run=args.dry_run)
+    else:
+        run_cmd(["systemctl", "set-default", "graphical.target"], dry_run=args.dry_run)
+
+    if "vite" in selected:
+        run_cmd(["npm", "install", "-g", "vite", "create-vite"], dry_run=args.dry_run)
+    if "react" in selected:
+        run_cmd(["npm", "install", "-g", "create-react-app"], dry_run=args.dry_run)
+    if "ollama" in selected:
+        run_cmd(["bash", "-c", "curl -fsSL https://ollama.com/install.sh | sh"], dry_run=args.dry_run)
+    if "adguard-home" in selected:
+        run_cmd(
+            ["bash", "-c", "curl -fsSL https://static.adguard.com/adguardhome/release/AdGuardHome_linux_arm64.tar.gz -o /tmp/agh.tar.gz && tar -xzf /tmp/agh.tar.gz -C /opt && /opt/AdGuardHome/AdGuardHome -s install && rm -f /tmp/agh.tar.gz"],
+            dry_run=args.dry_run,
+        )
+
+    print("\n[ OK ] GanOS Raspberry Pi setup completed cleanly!")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -1,30 +1,82 @@
 #!/bin/sh
 set -e
 
-# GanOS 27.0.0 Obsidian (MCrganManOS) — Multi-Edition live-build Configuration
-# Base: Debian 14 "forky" | Editions: user (KDE Plasma 6.7) & server (Headless)
-# Supports Modern UEFI (with Secure Boot shim) and Legacy BIOS.
+# GanOS 27.0.0 Obsidian (MCrganManOS) — Alpha 3 Multi-Edition / Multi-Arch live-build Configuration
+# Supports Debian 14 "forky" (user-x64, user-arm64, server-x64, server-arm64, starter)
+# and Debian 12 "bookworm" (legacy: i386 / amd64).
 
-GANOS_EDITION="${GANOS_EDITION:-user}"
+GANOS_EDITION="${GANOS_EDITION:-user-x64}"
+DEB_DIST="forky"
+DEB_ARCH="amd64"
+LINUX_FLAVOUR="amd64"
+BOOTLOADERS="grub-pc grub-efi"
+UEFI_SB="auto"
 
-if [ "${GANOS_EDITION}" = "server" ]; then
-    ISO_APP="GanOS 27.0.0 Obsidian Server Edition (Pre-Release)"
-    ISO_VOL="GANOS_27_SERVER"
-    IMG_NAME="ganos-27-obsidian-server"
-    BOOTAPPEND="boot=live components ganos.boot=cli systemd.show_status=true loglevel=4 locales=en_US.UTF-8 keyboard-layouts=us username=ganos hostname=ganos-server user-fullname=GanOS-Server"
-else
-    ISO_APP="GanOS 27.0.0 Obsidian User Edition (Pre-Release)"
-    ISO_VOL="GANOS_27_USER"
-    IMG_NAME="ganos-27-obsidian-user"
-    BOOTAPPEND="boot=live components quiet splash locales=en_US.UTF-8 keyboard-layouts=us username=liveuser hostname=ganos-live user-fullname=GanOS-Live"
-fi
+case "${GANOS_EDITION}" in
+    user|user-x64)
+        ISO_APP="GanOS 27.0.0 Obsidian User x64 (Alpha 3 Pre-Release)"
+        ISO_VOL="GANOS_27_USER_X64"
+        IMG_NAME="ganos-27-obsidian-user-x64"
+        BOOTAPPEND="boot=live components quiet splash locales=en_US.UTF-8 keyboard-layouts=us username=liveuser hostname=ganos-live user-fullname=GanOS-Live"
+        ;;
+    user-arm64)
+        DEB_ARCH="arm64"
+        LINUX_FLAVOUR="arm64"
+        BOOTLOADERS="grub-efi"
+        ISO_APP="GanOS 27.0.0 Obsidian User ARM64 (Alpha 3 Pre-Release)"
+        ISO_VOL="GANOS_27_USER_ARM64"
+        IMG_NAME="ganos-27-obsidian-user-arm64"
+        BOOTAPPEND="boot=live components quiet splash locales=en_US.UTF-8 keyboard-layouts=us username=liveuser hostname=ganos-live user-fullname=GanOS-Live"
+        ;;
+    server|server-x64)
+        ISO_APP="GanOS 27.0.0 Obsidian Server x64 (Alpha 3 Pre-Release)"
+        ISO_VOL="GANOS_27_SERVER_X64"
+        IMG_NAME="ganos-27-obsidian-server-x64"
+        BOOTAPPEND="boot=live components ganos.boot=cli systemd.show_status=true loglevel=4 locales=en_US.UTF-8 keyboard-layouts=us username=ganos hostname=ganos-server user-fullname=GanOS-Server"
+        ;;
+    server-arm64)
+        DEB_ARCH="arm64"
+        LINUX_FLAVOUR="arm64"
+        BOOTLOADERS="grub-efi"
+        ISO_APP="GanOS 27.0.0 Obsidian Server ARM64 (Alpha 3 Pre-Release)"
+        ISO_VOL="GANOS_27_SERVER_ARM64"
+        IMG_NAME="ganos-27-obsidian-server-arm64"
+        BOOTAPPEND="boot=live components ganos.boot=cli systemd.show_status=true loglevel=4 locales=en_US.UTF-8 keyboard-layouts=us username=ganos hostname=ganos-server user-fullname=GanOS-Server"
+        ;;
+    starter)
+        ISO_APP="GanOS 27.0.0 Obsidian Starter Edition (Alpha 3 Pre-Release)"
+        ISO_VOL="GANOS_27_STARTER"
+        IMG_NAME="ganos-27-obsidian-starter"
+        BOOTAPPEND="boot=live components quiet splash locales=en_US.UTF-8 keyboard-layouts=us username=liveuser hostname=ganos-starter user-fullname=GanOS-Starter"
+        ;;
+    legacy)
+        DEB_DIST="bookworm"
+        DEB_ARCH="${GANOS_LEGACY_ARCH:-i386}"
+        if [ "${DEB_ARCH}" = "i386" ]; then
+            LINUX_FLAVOUR="686-pae"
+            BOOTLOADERS="grub-pc"
+            UEFI_SB="disabled"
+        else
+            LINUX_FLAVOUR="amd64"
+            BOOTLOADERS="grub-pc grub-efi"
+        fi
+        ISO_APP="GanOS 27.0.0 Obsidian Legacy Edition (Debian 12 — Alpha 3)"
+        ISO_VOL="GANOS_27_LEGACY"
+        IMG_NAME="ganos-27-obsidian-legacy"
+        BOOTAPPEND="boot=live components quiet splash locales=en_US.UTF-8 keyboard-layouts=us username=liveuser hostname=ganos-legacy user-fullname=GanOS-Legacy"
+        ;;
+    *)
+        echo "[auto/config] Unsupported Debian live-build edition: ${GANOS_EDITION}" >&2
+        exit 2
+        ;;
+esac
 
 lb config noauto \
     --mode debian \
-    --distribution forky \
+    --distribution "${DEB_DIST}" \
     --debian-installer none \
-    --architectures amd64 \
-    --linux-flavours amd64 \
+    --architectures "${DEB_ARCH}" \
+    --linux-flavours "${LINUX_FLAVOUR}" \
     --archive-areas "main contrib non-free non-free-firmware" \
     --parent-mirror-bootstrap "http://deb.debian.org/debian/" \
     --parent-mirror-chroot "http://deb.debian.org/debian/" \
@@ -40,8 +92,8 @@ lb config noauto \
     --updates true \
     --backports false \
     --binary-images iso-hybrid \
-    --bootloaders "grub-pc grub-efi" \
-    --uefi-secure-boot auto \
+    --bootloaders "${BOOTLOADERS}" \
+    --uefi-secure-boot "${UEFI_SB}" \
     --debootstrap-options "--include=ca-certificates" \
     --chroot-squashfs-compression-type zstd \
     --apt-recommends true \

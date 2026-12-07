@@ -1,33 +1,63 @@
 {
     "$schema": "https://github.com/fastfetch-cli/fastfetch/raw/dev/doc/json_schema.json",
-    "display": {
+    "logo": {
+        "type": "file",
+        "source": "/usr/share/ganos/ascii/ganos-logo.txt",
         "color": {
-            "keys": "magenta",
+            "1": "cyan",
+            "2": "magenta",
+            "3": "bright_cyan",
+            "4": "bright_magenta"
+        },
+        "padding": {
+            "top": 1,
+            "left": 2,
+            "right": 3
+        }
+    },
+    "display": {
+        "separator": ": ",
+        "color": {
+            "keys": "bright_magenta",
             "title": "bright_cyan"
         }
     },
     "modules": [
-        "title",
+        {
+            "type": "custom",
+            "format": "\u001b[1;96mGanOS 27.0.0 — Obsidian\u001b[0m"
+        },
         "separator",
-        "os",
-        "host",
+        {
+            "type": "command",
+            "key": "Edition",
+            "text": "awk -F= '/^VARIANT=/{gsub(/\"/,\"\",$2); print $2}' /etc/os-release"
+        },
+        {
+            "type": "command",
+            "key": "Codename",
+            "text": "echo 'Obsidian (MCrganManOS — Pre-Release)'"
+        },
+        {
+            "type": "command",
+            "key": "Base",
+            "text": "awk -F= '/^GANOS_BASE=/{gsub(/\"/,\"\",$2); print $2}' /etc/os-release || echo 'Debian 14 Forky'"
+        },
+        {
+            "type": "de",
+            "key": "Desktop"
+        },
+        "wm",
         "kernel",
         "uptime",
         "packages",
         "shell",
-        "display",
-        "de",
-        "wm",
-        "wmtheme",
-        "theme",
-        "icons",
         "terminal",
         "cpu",
         "gpu",
         "memory",
         "disk",
         "localip",
-        "battery",
         "break",
         "colors"
     ]

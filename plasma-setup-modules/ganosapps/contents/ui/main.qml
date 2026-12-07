@@ -63,14 +63,14 @@ PlasmaSetupComponents.SetupModule {
         }
 
         if (discordSwitch.checked) {
-            if (!GanosApps.GanosAppsUtil.cpuHasSse41 || discordVariantCombo.currentIndex === 1) {
+            if (GanosApps.GanosAppsUtil.isArm64 || !GanosApps.GanosAppsUtil.cpuHasSse41 || discordVariantCombo.currentIndex === 1) {
                 specs.push("vesktop");
             } else {
                 specs.push("discord");
             }
         }
 
-        if (spotifySwitch.checked && GanosApps.GanosAppsUtil.cpuHasSse41) {
+        if (spotifySwitch.checked && !GanosApps.GanosAppsUtil.isArm64 && GanosApps.GanosAppsUtil.cpuHasSse41) {
             specs.push("spotify");
         }
 
@@ -232,7 +232,7 @@ PlasmaSetupComponents.SetupModule {
                     }
                 }
 
-                // --- 3. Other Applications (SSE4.1 Hardware Checked) ---
+                // --- 3. Other Applications (Architecture & SSE4.1 Checked) ---
                 FormCard.FormHeader {
                     maximumWidth: root.cardWidth
                     title: i18n("Other Applications")
@@ -240,7 +240,14 @@ PlasmaSetupComponents.SetupModule {
 
                 Kirigami.InlineMessage {
                     Layout.fillWidth: true
-                    visible: !GanosApps.GanosAppsUtil.cpuHasSse41
+                    visible: GanosApps.GanosAppsUtil.isArm64
+                    type: Kirigami.MessageType.Information
+                    text: i18n("GanOS User ARM64 (AArch64): Vesktop is provided instead of official Discord, and Spotify is not provided on ARM64.")
+                }
+
+                Kirigami.InlineMessage {
+                    Layout.fillWidth: true
+                    visible: !GanosApps.GanosAppsUtil.isArm64 && !GanosApps.GanosAppsUtil.cpuHasSse41
                     type: Kirigami.MessageType.Warning
                     text: i18n("SSE4.1 instruction support was not detected on %1. Official Discord is replaced with Vesktop, and Spotify is disabled.", GanosApps.GanosAppsUtil.cpuModelName)
                 }
@@ -251,17 +258,19 @@ PlasmaSetupComponents.SetupModule {
                     FormCard.FormSwitchDelegate {
                         id: discordSwitch
                         enabled: !GanosApps.GanosAppsUtil.busy
-                        text: GanosApps.GanosAppsUtil.cpuHasSse41
+                        text: (!GanosApps.GanosAppsUtil.isArm64 && GanosApps.GanosAppsUtil.cpuHasSse41)
                             ? i18n("Discord")
                             : i18n("Vesktop (Discord Client)")
-                        description: GanosApps.GanosAppsUtil.cpuHasSse41
-                            ? i18n("Voice, video, and text chat — SSE4.1 verified")
-                            : i18n("Official Discord requires SSE4.1; Vesktop is offered for this CPU")
+                        description: GanosApps.GanosAppsUtil.isArm64
+                            ? i18n("Native ARM64 Discord client (Wayland & Vencord) — provided instead of official Discord")
+                            : (GanosApps.GanosAppsUtil.cpuHasSse41
+                                ? i18n("Voice, video, and text chat — SSE4.1 verified")
+                                : i18n("Official Discord requires SSE4.1; Vesktop is offered for this CPU"))
                     }
 
                     FormCard.FormComboBoxDelegate {
                         id: discordVariantCombo
-                        visible: discordSwitch.checked && GanosApps.GanosAppsUtil.cpuHasSse41
+                        visible: discordSwitch.checked && !GanosApps.GanosAppsUtil.isArm64 && GanosApps.GanosAppsUtil.cpuHasSse41
                         enabled: !GanosApps.GanosAppsUtil.busy
                         text: i18n("Discord Client")
                         displayMode: FormCard.FormComboBoxDelegate.ComboBox
@@ -273,11 +282,14 @@ PlasmaSetupComponents.SetupModule {
                         onCurrentIndexChanged: GanosApps.GanosAppsUtil.resetInstallState()
                     }
 
-                    FormCard.FormDelegateSeparator {}
+                    FormCard.FormDelegateSeparator {
+                        visible: !GanosApps.GanosAppsUtil.isArm64
+                    }
 
                     FormCard.FormSwitchDelegate {
                         id: spotifySwitch
-                        enabled: !GanosApps.GanosAppsUtil.busy && GanosApps.GanosAppsUtil.cpuHasSse41
+                        visible: !GanosApps.GanosAppsUtil.isArm64
+                        enabled: !GanosApps.GanosAppsUtil.busy && !GanosApps.GanosAppsUtil.isArm64 && GanosApps.GanosAppsUtil.cpuHasSse41
                         checked: false
                         text: i18n("Spotify")
                         description: GanosApps.GanosAppsUtil.cpuHasSse41

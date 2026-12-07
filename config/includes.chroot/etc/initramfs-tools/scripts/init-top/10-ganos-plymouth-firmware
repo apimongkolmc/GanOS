@@ -1,0 +1,62 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# GanOS 27.0.0 Obsidian (Alpha 3) — Early Boot Firmware Detection for Plymouth
+# Runs in init-top BEFORE init-premount/plymouth launches plymouthd:
+#   - ganos.boot=cli or /etc/ganos/boot-mode=cli -> Theme=ganos-cli
+#   - UEFI (/sys/firmware/efi present)           -> Theme=ganos-uefi (preserves ACPI BGRT logo or blank)
+#   - Legacy BIOS (no /sys/firmware/efi)         -> Theme=ganos-bios (centered GanOS logo + M3 bar + bottom edition)
+
+PREREQ=""
+prereqs() {
+    echo "$PREREQ"
+}
+
+case "${1:-}" in
+    prereqs)
+        prereqs
+        exit 0
+        ;;
+esac
+
+MODE="auto"
+if [ -f /etc/ganos/boot-mode ]; then
+    BM="$(tr -d ' \t\r\n' < /etc/ganos/boot-mode 2>/dev/null || true)"
+    [ "${BM}" = "cli" ] && MODE="cli"
+fi
+
+if [ -r /proc/cmdline ]; then
+    for arg in $(cat /proc/cmdline); do
+        case "${arg}" in
+            ganos.boot=cli|ganos.safemode=1|ganos.recovery=1)
+                MODE="cli"
+                ;;
+            ganos.boot=gui)
+                MODE="gui"
+                ;;
+        esac
+    done
+fi
+
+if [ "${MODE}" = "cli" ]; then
+    THEME="ganos-cli"
+elif [ -d /sys/firmware/efi ]; then
+    THEME="ganos-uefi"
+else
+    THEME="ganos-bios"
+fi
+
+if [ -d "/usr/share/plymouth/themes/${THEME}" ]; then
+    mkdir -p /etc/plymouth /usr/share/plymouth
+    cat > /etc/plymouth/plymouthd.conf <<EOF
+[Daemon]
+Theme=${THEME}
+ShowDelay=0
+DeviceTimeout=8
+EOF
+    cat > /usr/share/plymouth/plymouthd.defaults <<EOF
+[Daemon]
+Theme=${THEME}
+ShowDelay=0
+DeviceTimeout=8
+EOF
+fi

@@ -1,14 +1,21 @@
-# GanOS 27.0.0 Obsidian — Raspberry Pi Platform (`arm64` — Planned / Untested)
+# GanOS 27.0.0 Obsidian — Raspberry Pi Edition (`ARM64` / `AArch64`)
 
-> **Honest Status Notice:** Raspberry Pi bare-metal images are **NOT released or claimed complete** in GanOS 27.0.0 Alpha 2. No physical Raspberry Pi hardware was available during this release cycle to verify firmware boot, Device Tree overlays, GPU acceleration, or Wi-Fi/Bluetooth bring-up.
+> **Honest Pre-Release Status Notice:** The Alpha 3 Raspberry Pi disk image (`ganos-27.0.0-alpha3-raspberry-pi-arm64.img.zst`), firmware boot files (`config.txt`, `cmdline.txt`), and dedicated `gan-pi-inst` setup wizard are implemented and packaged cleanly, but **have NOT been tested on physical Raspberry Pi 4B / Pi 5 hardware**. Do not treat hardware support as verified until real-board testing is completed.
 
-## Architectural Separation
-Per GanOS Platform Support rules:
-- `x86_64` (`amd64`) UEFI + Legacy BIOS ISO builds live in the top-level `build.sh` + `editions/{user,server}` pipeline.
-- `PRoot` userspace rootfs tarballs live separately in [`proot/`](../../proot/README.md) and are strictly userspace environments.
-- Future Raspberry Pi (`arm64` SD/NVMe image) build recipes, boot firmware configs (`config.txt`, `cmdline.txt`, U-Boot/UEFI EDK2), and `raspi-firmware` hooks will live exclusively inside `platforms/raspberry-pi/` so `x86_64` and `arm64` builds remain cleanly isolated.
+## What Is Included
+- **Base:** Debian 14 Forky (`arm64` / `aarch64`), strictly server-oriented minimal base by default (`multi-user.target`).
+- **Raspberry Pi Firmware:** `raspi-firmware`, `linux-image-arm64`, `firmware-brcm80211`, `/boot/firmware/config.txt`, `/boot/firmware/cmdline.txt`.
+- **GanOS Identity & Terminal:** Official GanOS branding, exact GanOS legal disclaimer, Fastfetch + Neofetch original GanOS ASCII logo, Zsh + GanOS Terminal (`gterm`, Pokémon UI, GanOS Prompt), OpenSSH, `nano`, `vim`, Docker.
+- **Dedicated Installer (`gan-pi-inst`):**
+  - Default headless server setup (`--desktop none`)
+  - Optional Desktop Environments (`--desktop xfce` or `--desktop kde`)
+  - Optional Server Components (`--components samba,freeradius,ollama,nodejs,vite,react,adguard-home`)
+  - Optional SD/NVMe root partition expansion (`--expand-rootfs`)
 
-## Requirements Before Marking Complete
-1. Verified `arm64` kernel & `raspi-firmware` boot on real Raspberry Pi 4B / Pi 5 hardware.
-2. Verified display output (HDMI/KMS) and networking (Ethernet + onboard Wi-Fi).
-3. Verified `gan-cinst` (Server Edition) and KDE Plasma 6.7 Wayland performance (User Edition) on physical hardware.
+## Flashing & First Boot
+```bash
+sha256sum -c ganos-27.0.0-alpha3-raspberry-pi-arm64.img.zst.sha256
+zstd -d ganos-27.0.0-alpha3-raspberry-pi-arm64.img.zst
+sudo dd if=ganos-27.0.0-alpha3-raspberry-pi-arm64.img of=/dev/sdX bs=4M status=progress oflag=sync
+```
+Default SSH / console login: `ganos` / `ganos` (change immediately on first login), then run `sudo gan-pi-inst --list-options` or `sudo gan-pi-inst --expand-rootfs`.

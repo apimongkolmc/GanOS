@@ -292,7 +292,17 @@ X-KDE-autostart-phase=2
 EOF
 }
 
+is_arm64() {
+    local a="${GANOS_TEST_ARCH:-$(uname -m)}"
+    [[ "${a}" == "aarch64" || "${a}" == "arm64" ]]
+}
+
 install_discord() {
+    if is_arm64; then
+        echo "GanOS User ARM64: installing Vesktop instead of official Discord..."
+        install_vesktop
+        return 0
+    fi
     if ! cpu_has_sse41; then
         echo "CPU lacks SSE4.1; installing Vesktop instead of official Discord..."
         install_vesktop
@@ -326,6 +336,10 @@ install_vesktop() {
 }
 
 install_spotify() {
+    if is_arm64; then
+        echo "Error: Spotify is not provided on GanOS User ARM64 (AArch64)." >&2
+        return 1
+    fi
     if ! cpu_has_sse41; then
         echo "Error: Spotify requires a CPU with SSE4.1 instruction support." >&2
         return 1
