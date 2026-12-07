@@ -55,7 +55,7 @@ case "${GANOS_EDITION}" in
         if [ "${DEB_ARCH}" = "i386" ]; then
             LINUX_FLAVOUR="686-pae"
             BOOTLOADERS="grub-pc"
-            UEFI_SB="disabled"
+            UEFI_SB="disable"
         else
             LINUX_FLAVOUR="amd64"
             BOOTLOADERS="grub-pc grub-efi"

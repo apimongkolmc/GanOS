@@ -22,7 +22,7 @@ lightdm-gtk-greeter
 
 # Networking & Audio
 network-manager
-network-manager-gnome
+network-manager-applet
 wpasupplicant
 wireless-regdb
 pipewire

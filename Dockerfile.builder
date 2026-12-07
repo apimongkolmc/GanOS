@@ -20,6 +20,7 @@ RUN apt-get update -qq && \
         debootstrap \
         dosfstools \
         dpkg-dev \
+        e2fsprogs \
         fdisk \
         gdisk \
         git \

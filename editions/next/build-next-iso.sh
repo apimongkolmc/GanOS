@@ -71,14 +71,16 @@ EOF
 # Stage GanOS NEXT branding, ASCII art, Fastfetch, Neofetch, GanOS Terminal, Wallpapers & gan-next-inst
 AI="${PROFILE}/airootfs"
 mkdir -p \
+    "${AI}/etc" \
     "${AI}/etc/ganos" \
     "${AI}/etc/xdg/fastfetch" \
     "${AI}/etc/neofetch" \
     "${AI}/etc/zsh/zshrc.d" \
     "${AI}/etc/profile.d" \
     "${AI}/etc/skel/.config/hypr" \
+    "${AI}/root" \
     "${AI}/usr/bin" \
-    "${AI}/usr/sbin" \
+    "${AI}/usr/lib" \
     "${AI}/usr/libexec" \
     "${AI}/usr/local/bin" \
     "${AI}/usr/share/ganos/ascii" \
@@ -104,8 +106,8 @@ cp -a "${REPO_ROOT}/config/includes.chroot/usr/share/grub/themes/ganos-obsidian"
 cp -a "${REPO_ROOT}/editions/user/includes.chroot/usr/share/wallpapers/GanOS-Obsidian-Branded/contents/images/1920x1080.png" \
       "${AI}/usr/share/wallpapers/GanOS-Obsidian-Branded/contents/images/1920x1080.png"
 cp -a "${REPO_ROOT}/editions/next/hypr/hyprland.conf" "${AI}/etc/skel/.config/hypr/hyprland.conf"
-cp -a "${REPO_ROOT}/editions/next/usr/sbin/gan-next-inst" "${AI}/usr/sbin/gan-next-inst"
-chmod 0755 "${AI}/usr/sbin/gan-next-inst" "${AI}/usr/bin/gterm" "${AI}/usr/libexec/ganos-term-welcome" "${AI}/usr/libexec/ganos-neofetch"
+cp -a "${REPO_ROOT}/editions/next/usr/sbin/gan-next-inst" "${AI}/usr/bin/gan-next-inst"
+chmod 0755 "${AI}/usr/bin/gan-next-inst" "${AI}/usr/bin/gterm" "${AI}/usr/libexec/ganos-term-welcome" "${AI}/usr/libexec/ganos-neofetch"
 
 # Write GanOS NEXT Arch Linux identity & exact disclaimer
 cat > "${AI}/usr/lib/os-release" <<'EOF'
@@ -135,7 +137,7 @@ Run `gan-next-inst` to install GanOS NEXT to disk (compatible hardware GPU & DRM
 EOF
 
 # Register executable file permissions inside archiso profiledef.sh
-sed -i '/file_permissions=(/a \  ["/usr/sbin/gan-next-inst"]="0:0:755"\n  ["/usr/bin/gterm"]="0:0:755"\n  ["/usr/libexec/ganos-term-welcome"]="0:0:755"\n  ["/usr/libexec/ganos-neofetch"]="0:0:755"' "${PROFILE}/profiledef.sh"
+sed -i '/file_permissions=(/a \  ["/usr/bin/gan-next-inst"]="0:0:755"\n  ["/usr/bin/gterm"]="0:0:755"\n  ["/usr/libexec/ganos-term-welcome"]="0:0:755"\n  ["/usr/libexec/ganos-neofetch"]="0:0:755"' "${PROFILE}/profiledef.sh"
 
 echo "[GanOS NEXT] Running mkarchiso..."
 mkarchiso -v -w "${BUILD_WORK}" -o "${BUILD_OUT}" "${PROFILE}"

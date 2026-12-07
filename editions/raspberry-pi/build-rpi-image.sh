@@ -52,12 +52,23 @@ mount "${LOOPDEV}p1" "${MNT}/boot/firmware"
 
 echo "[GanOS RPi] Bootstrapping Debian 14 Forky (arm64) server-oriented base..."
 debootstrap --arch=arm64 \
-    --include=ca-certificates,systemd-sysv,dbus,sudo,locales,openssh-server,network-manager,nano,vim,zsh,zsh-syntax-highlighting,zsh-autosuggestions,tmux,fzf,fastfetch,curl,wget,python3,parted,cloud-guest-utils,dosfstools,e2fsprogs,ufw \
+    --include=ca-certificates,systemd-sysv,dbus,sudo,locales \
     forky "${MNT}" http://deb.debian.org/debian/
 
 cat > "${MNT}/etc/apt/sources.list" <<'EOF'
 deb http://deb.debian.org/debian forky main contrib non-free non-free-firmware
 deb http://security.debian.org/debian-security forky-security main contrib non-free non-free-firmware
+EOF
+
+cat > "${MNT}/etc/fstab" <<'EOF'
+LABEL=GANOS_RPI_ROOT  /               ext4  defaults,noatime  0  1
+LABEL=GANOS_RPI       /boot/firmware  vfat  defaults          0  2
+EOF
+
+mkdir -p "${MNT}/etc/default"
+cat > "${MNT}/etc/default/raspi-firmware" <<'EOF'
+ROOTPART=LABEL=GANOS_RPI_ROOT
+CONSOLES=auto
 EOF
 
 mount --bind /dev "${MNT}/dev"
@@ -67,9 +78,11 @@ mount --bind /sys "${MNT}/sys"
 
 chroot "${MNT}" apt-get update -qq
 chroot "${MNT}" env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-    linux-image-arm64 raspi-firmware firmware-brcm80211 docker.io docker-compose || \
-chroot "${MNT}" env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+    openssh-server network-manager nano vim zsh zsh-syntax-highlighting zsh-autosuggestions \
+    tmux fzf fastfetch curl wget python3 parted cloud-guest-utils dosfstools e2fsprogs ufw \
     linux-image-arm64 raspi-firmware firmware-brcm80211
+chroot "${MNT}" env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+    docker.io || true
 
 # Overlay shared GanOS Branding, ASCII Art, Fastfetch/Neofetch, GanOS Terminal & gan-pi-inst
 mkdir -p "${MNT}/etc/ganos" "${MNT}/etc/zsh/zshrc.d" "${MNT}/etc/profile.d" "${MNT}/etc/skel" \
@@ -91,14 +104,9 @@ cp -a "${REPO_ROOT}/config/includes.chroot/etc/tmux.conf" "${MNT}/etc/"
 cp -a "${REPO_ROOT}/editions/raspberry-pi/usr/sbin/gan-pi-inst" "${MNT}/usr/sbin/gan-pi-inst"
 chmod 0755 "${MNT}/usr/sbin/gan-pi-inst" "${MNT}/usr/bin/gterm" "${MNT}/usr/libexec/ganos-term-welcome" "${MNT}/usr/libexec/ganos-neofetch"
 
-# Install Raspberry Pi boot firmware configs
+# Install Raspberry Pi boot firmware configs (after raspi-firmware postinst so GanOS defaults take effect)
 cp -f "${REPO_ROOT}/editions/raspberry-pi/boot/config.txt" "${MNT}/boot/firmware/config.txt"
 cp -f "${REPO_ROOT}/editions/raspberry-pi/boot/cmdline.txt" "${MNT}/boot/firmware/cmdline.txt"
-
-cat > "${MNT}/etc/fstab" <<'EOF'
-LABEL=GANOS_RPI_ROOT  /               ext4  defaults,noatime  0  1
-LABEL=GANOS_RPI       /boot/firmware  vfat  defaults          0  2
-EOF
 
 # Execute shared GanOS branding & terminal chroot hooks
 cp -f "${REPO_ROOT}/config/hooks/normal/0100-ganos-branding.hook.chroot" "${MNT}/tmp/0100.sh"
