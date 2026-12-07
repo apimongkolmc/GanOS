@@ -78,10 +78,12 @@ mount --bind /sys "${MNT}/sys"
 
 chroot "${MNT}" apt-get update -qq
 chroot "${MNT}" env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+    -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" \
     openssh-server network-manager nano vim zsh zsh-syntax-highlighting zsh-autosuggestions \
     tmux fzf fastfetch curl wget python3 parted cloud-guest-utils dosfstools e2fsprogs ufw \
     linux-image-arm64 raspi-firmware firmware-brcm80211
 chroot "${MNT}" env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+    -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" \
     docker.io || true
 
 # Overlay shared GanOS Branding, ASCII Art, Fastfetch/Neofetch, GanOS Terminal & gan-pi-inst

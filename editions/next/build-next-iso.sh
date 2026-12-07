@@ -43,6 +43,9 @@ sed -i 's|^iso_publisher=.*|iso_publisher="GanOS Project (MCrganManOS)"|' "${PRO
 sed -i 's|^iso_application=.*|iso_application="GanOS 27.0.0 Obsidian NEXT (Arch Linux — Hyprland + Caelestia Shell)"|' "${PROFILE}/profiledef.sh"
 sed -i "s|^iso_version=.*|iso_version=\"${GANOS_VERSION}\"|" "${PROFILE}/profiledef.sh"
 
+# Replace grml-zsh-config with GanOS Terminal (Zsh + syntax-highlighting + autosuggestions + gterm)
+sed -i '/^grml-zsh-config$/d' "${PROFILE}/packages.x86_64"
+
 # Append Hyprland, GPU drivers, GanOS Terminal, Fastfetch & CLI installer packages
 cat >> "${PROFILE}/packages.x86_64" <<'EOF'
 hyprland
@@ -80,7 +83,6 @@ mkdir -p \
     "${AI}/etc/skel/.config/hypr" \
     "${AI}/root" \
     "${AI}/usr/bin" \
-    "${AI}/usr/lib" \
     "${AI}/usr/libexec" \
     "${AI}/usr/local/bin" \
     "${AI}/usr/share/ganos/ascii" \
@@ -93,8 +95,7 @@ cp -a "${REPO_ROOT}/config/includes.chroot/etc/xdg/fastfetch/config.jsonc" "${AI
 cp -a "${REPO_ROOT}/config/includes.chroot/etc/neofetch/config.conf" "${AI}/etc/neofetch/"
 cp -a "${REPO_ROOT}/config/includes.chroot/etc/zsh/zshrc.d/90-ganos-terminal.zsh" "${AI}/etc/zsh/zshrc.d/"
 cp -a "${REPO_ROOT}/config/includes.chroot/etc/profile.d/90-ganos-terminal.sh" "${AI}/etc/profile.d/"
-cp -a "${REPO_ROOT}/config/includes.chroot/etc/skel/.zshrc" "${AI}/etc/skel/.zshrc"
-cp -a "${REPO_ROOT}/config/includes.chroot/etc/skel/.zshrc" "${AI}/root/.zshrc"
+cp -a "${REPO_ROOT}/config/includes.chroot/etc/skel/.zshrc" "${AI}/etc/ganos/skel.zshrc"
 cp -a "${REPO_ROOT}/config/includes.chroot/etc/tmux.conf" "${AI}/etc/tmux.conf"
 cp -a "${REPO_ROOT}/config/includes.chroot/usr/bin/gterm" "${AI}/usr/bin/gterm"
 cp -a "${REPO_ROOT}/config/includes.chroot/usr/libexec/ganos-term-welcome" "${AI}/usr/libexec/ganos-term-welcome"
@@ -109,8 +110,19 @@ cp -a "${REPO_ROOT}/editions/next/hypr/hyprland.conf" "${AI}/etc/skel/.config/hy
 cp -a "${REPO_ROOT}/editions/next/usr/sbin/gan-next-inst" "${AI}/usr/bin/gan-next-inst"
 chmod 0755 "${AI}/usr/bin/gan-next-inst" "${AI}/usr/bin/gterm" "${AI}/usr/libexec/ganos-term-welcome" "${AI}/usr/libexec/ganos-neofetch"
 
-# Write GanOS NEXT Arch Linux identity & exact disclaimer
-cat > "${AI}/usr/lib/os-release" <<'EOF'
+cat > "${AI}/etc/motd" <<'EOF'
+GanOS 27.0.0 Obsidian — NEXT Edition (Arch Linux • Hyprland + Caelestia Shell)
+GanOS and Debian GNU/Linux comes with ABSOLUTELY NO WARRANTY, to the extent permitted by applicable law
+
+Run `gan-next-inst` to install GanOS NEXT to disk (compatible hardware GPU & DRM drivers required).
+EOF
+
+# Post-pacstrap customization (avoids file conflicts with Arch `filesystem` package on /usr/lib/os-release)
+cat > "${AI}/root/customize_airootfs.sh" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+
+cat > /usr/lib/os-release <<'OSREL'
 PRETTY_NAME="GanOS 27.0.0 Obsidian (NEXT — Arch Linux / Hyprland + Caelestia Shell)"
 NAME="GanOS"
 GANOS_FULL_NAME="MCrganManOS"
@@ -126,15 +138,37 @@ ID=ganos
 ID_LIKE=arch
 HOME_URL="https://github.com/apimongkolmc/GanOS"
 LOGO=ganos-logo
-EOF
-ln -sf /usr/lib/os-release "${AI}/etc/os-release"
+OSREL
+ln -sf /usr/lib/os-release /etc/os-release
 
-cat > "${AI}/etc/motd" <<'EOF'
-GanOS 27.0.0 Obsidian — NEXT Edition (Arch Linux • Hyprland + Caelestia Shell)
-GanOS and Debian GNU/Linux comes with ABSOLUTELY NO WARRANTY, to the extent permitted by applicable law
+# Install GanOS Terminal Zsh & Bash hooks post-pacstrap
+if [[ -f /etc/ganos/skel.zshrc ]]; then
+    cp -f /etc/ganos/skel.zshrc /etc/skel/.zshrc
+    cp -f /etc/ganos/skel.zshrc /root/.zshrc
+fi
+mkdir -p /etc/zsh
+if [[ ! -f /etc/zsh/zshrc ]] || ! grep -q "90-ganos-terminal.zsh" /etc/zsh/zshrc; then
+    cat >> /etc/zsh/zshrc <<'ZSHRC'
 
-Run `gan-next-inst` to install GanOS NEXT to disk (compatible hardware GPU & DRM drivers required).
+# GanOS 27.0.0 Obsidian — Load modular GanOS Terminal hooks
+if [ -d /etc/zsh/zshrc.d ]; then
+    for _gz in /etc/zsh/zshrc.d/*.zsh; do
+        [ -r "$_gz" ] && . "$_gz"
+    done
+    unset _gz
+fi
+ZSHRC
+fi
+if [[ -f /etc/bash.bashrc ]] && ! grep -q "90-ganos-terminal.sh" /etc/bash.bashrc; then
+    printf '\n[ -r /etc/profile.d/90-ganos-terminal.sh ] && . /etc/profile.d/90-ganos-terminal.sh\n' >> /etc/bash.bashrc
+fi
+mkdir -p /etc/skel/.config/neofetch /root/.config/neofetch
+if [[ -f /etc/neofetch/config.conf ]]; then
+    cp -f /etc/neofetch/config.conf /etc/skel/.config/neofetch/config.conf
+    cp -f /etc/neofetch/config.conf /root/.config/neofetch/config.conf
+fi
 EOF
+chmod 0755 "${AI}/root/customize_airootfs.sh"
 
 # Register executable file permissions inside archiso profiledef.sh
 sed -i '/file_permissions=(/a \  ["/usr/bin/gan-next-inst"]="0:0:755"\n  ["/usr/bin/gterm"]="0:0:755"\n  ["/usr/libexec/ganos-term-welcome"]="0:0:755"\n  ["/usr/libexec/ganos-neofetch"]="0:0:755"' "${PROFILE}/profiledef.sh"
