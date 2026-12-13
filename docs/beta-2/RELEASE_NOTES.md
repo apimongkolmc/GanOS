@@ -84,38 +84,50 @@ Every Beta 2 feature has been integrated into the live `user-x64` ISO, validated
 
 ---
 
-## Supported Architectures
+## Supported Architectures & Published Editions
 
-| Architecture Identifier | Target Editions | Status in Beta 2 |
-|---|---|---|
-| `x86_64` | User x64, Server x64, Starter | **Built & QEMU-Tested (`user-x64`)** |
-| `aarch64` | User ARM64, Server ARM64, Raspberry Pi | `.ganupd` schema supported; ISO build pending Beta 2 QEMU run |
-| `i386` | Legacy (Debian 12) | `.ganupd` schema supported; ISO build pending Beta 2 QEMU run |
+| Architecture | Published Release Assets | Size | Status |
+|---|---|---|---|
+| `x86_64` | `ganos-27.0.0-beta2-user-x64.iso.zst.7z.001` + `.002` | ~3.09 GiB | **Built & QEMU-Verified** |
+| `aarch64` | `ganos-27.0.0-beta2-user-arm64.iso.zst.7z.001` + `.002` | ~2.93 GiB | Built by CI; QEMU pending |
+| `x86_64` | `ganos-27.0.0-beta2-server-x64.iso.zst` | ~1.24 GiB | Built by CI; QEMU pending |
+| `aarch64` | `ganos-27.0.0-beta2-server-arm64.iso.zst` | ~1.17 GiB | Built by CI; QEMU pending |
+| `x86_64` | `ganos-27.0.0-beta2-starter-x86_64.iso.zst` | ~1.67 GiB | Built by CI; QEMU pending |
+| `i386` | `ganos-27.0.0-beta2-legacy-i386.iso.zst` | ~1.03 GiB | Built by CI; QEMU pending |
+| `aarch64` | `ganos-27.0.0-beta2-raspberry-pi-arm64.img.zst` | ~701 MiB | Built by CI; Hardware test pending |
 
 ---
 
 ## Download, Extraction & Verification Instructions
 
-Because GitHub Releases enforces a 2 GiB per-asset upload limit, the Zstandard-compressed `user-x64` ISO (`3.10 GiB`) is distributed as two verified parts alongside `SHA256SUMS-beta2.txt`:
+Every edition ships with `.sha256` checksum files alongside the compressed image.
 
-- `ganos-27.0.0-beta2-user-x64.iso.zst.part00` (`1.8 GiB`) — SHA-256: `6c38664893b8ddbbdfe5c1e5a07839af916e97d3a5965d967d51ddfad5fbab27`
-- `ganos-27.0.0-beta2-user-x64.iso.zst.part01` (`1.4 GiB`) — SHA-256: `4d5a1cb883fdf7ad837cccb67e9df6c2f6621f3b8af00e22b136afe381fa991b`
-- Reassembled `ganos-27.0.0-beta2-user-x64.iso.zst` (`3.10 GiB`) — SHA-256: `91993707a1236ba21b7dcb3f96046c9799fa3d5563dcddeeaefe3a80c21dbe36`
-- Extracted `ganos-27.0.0-beta2-user-x64.iso` (`3.15 GiB`) — SHA-256: `ecc868bc217db6efa96df82f0ea89c71efbe21712651a67371b6bf631d3487d0`
-
-### Reassembling, Extracting & Verifying
+### User x64 / User ARM64 (Split `.iso.zst.7z.001` + `.002`)
 ```bash
-# 1. Verify downloaded parts
-sha256sum --ignore-missing -c SHA256SUMS-beta2.txt
+# 1. Verify split archive checksums
+sha256sum -c ganos-27.0.0-beta2-user-x64.iso.zst.7z.sha256
 
-# 2. Reassemble the Zstandard archive
-cat ganos-27.0.0-beta2-user-x64.iso.zst.part00 ganos-27.0.0-beta2-user-x64.iso.zst.part01 > ganos-27.0.0-beta2-user-x64.iso.zst
+# 2. Extract the .iso.zst archive with 7-Zip
+7z x ganos-27.0.0-beta2-user-x64.iso.zst.7z.001
 
-# 3. Extract the ISO
+# 3. Verify and decompress the Zstandard archive
+sha256sum -c ganos-27.0.0-beta2-user-x64.iso.zst.sha256
 zstd -d ganos-27.0.0-beta2-user-x64.iso.zst
 
-# 4. Verify the final ISO checksum
-sha256sum --ignore-missing -c SHA256SUMS-beta2.txt
+# 4. Verify the final ISO
+sha256sum -c ganos-27.0.0-beta2-user-x64.iso.sha256
+```
+
+### Server / Starter / Legacy / Raspberry Pi (Single `.zst`)
+```bash
+# 1. Verify compressed archive
+sha256sum -c ganos-27.0.0-beta2-server-x64.iso.zst.sha256
+
+# 2. Decompress
+zstd -d ganos-27.0.0-beta2-server-x64.iso.zst
+
+# 3. Verify final ISO
+sha256sum -c ganos-27.0.0-beta2-server-x64.iso.sha256
 ```
 
 ### Installing or Upgrading
