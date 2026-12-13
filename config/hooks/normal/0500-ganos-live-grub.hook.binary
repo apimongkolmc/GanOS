@@ -141,34 +141,9 @@ menuentry "Power off your Device" --class shutdown --hotkey=5 {
     halt
 }
 
-menuentry "Boot into GanOS Recovery (Needs USB recovery drive)" --class recovery --hotkey=6 {
-    echo "Searching for GanOS USB Recovery drive (label: GANOS_RECOVERY)..."
-    if search --no-floppy --set=recdev --label GANOS_RECOVERY; then
-        set root=(\${recdev})
-        if [ -f /boot/ganos-recovery/grub.cfg ]; then
-            configfile /boot/ganos-recovery/grub.cfg
-        elif [ -f /boot/grub/grub.cfg ]; then
-            configfile /boot/grub/grub.cfg
-        elif [ -f /live/vmlinuz ]; then
-            linux /live/vmlinuz boot=live components ganos.recovery=1 ganos.boot=cli systemd.show_status=true
-            if [ -f /live/initrd.img ]; then
-                initrd /live/initrd.img
-            fi
-        else
-            echo "Recovery drive found, but no GanOS recovery image was detected."
-            echo "Press any key to return to the GanOS Boot Menu..."
-            read
-        fi
-    elif search --no-floppy --set=recdev --file /boot/ganos-recovery/grub.cfg; then
-        set root=(\${recdev})
-        configfile /boot/ganos-recovery/grub.cfg
-    else
-        echo ""
-        echo "No GanOS Recovery USB drive detected."
-        echo "Insert a USB drive labeled GANOS_RECOVERY and try again."
-        echo ""
-        echo "Press any key to return to the GanOS Boot Menu..."
-        read
-    fi
+menuentry "Boot into GanOS Recovery" --class recovery --hotkey=6 {
+    echo "Starting GanOS 27.0.0 Obsidian — GanOS Recovery Environment..."
+    linux ${LIVE_KERNEL} boot=live components ganos.recovery=1 ganos.boot=cli systemd.unit=ganos-recovery.target locales=en_US.UTF-8 keyboard-layouts=us
+    initrd ${LIVE_INITRD}
 }
 EOF

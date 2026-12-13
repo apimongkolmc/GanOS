@@ -1,0 +1,6 @@
+[Unit]
+Description=GanOS 27.0.0 Obsidian — Dedicated Recovery Environment Target
+Requires=sysinit.target local-fs.target
+After=sysinit.target local-fs.target
+AllowIsolate=yes
+Wants=ganos-recovery.service

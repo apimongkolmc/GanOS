@@ -55,10 +55,20 @@ ok "Bash scripts pass syntax check"
 
 for f in \
     config/includes.chroot/usr/bin/gterm \
+    config/includes.chroot/usr/bin/ganos-pack-update \
+    config/includes.chroot/usr/lib/ganos/__init__.py \
+    config/includes.chroot/usr/lib/ganos/theme.py \
+    config/includes.chroot/usr/lib/ganos/ganupd.py \
     config/includes.chroot/usr/libexec/ganos-term-welcome \
+    config/includes.chroot/usr/libexec/ganos-updater-helper \
+    config/includes.chroot/usr/sbin/ganos-recovery \
     editions/server/includes.chroot/usr/sbin/gan-cinst \
     editions/raspberry-pi/usr/sbin/gan-pi-inst \
     editions/user/includes.chroot/usr/bin/ganos-wallpaper \
+    editions/user/includes.chroot/usr/bin/ganos-updater \
+    editions/user/includes.chroot/usr/bin/ganos-compatibility-center \
+    editions/user/includes.chroot/usr/bin/ganos-migration-tool \
+    editions/user/includes.chroot/usr/bin/ganos-system-inspector \
     editions/user/includes.chroot/usr/libexec/ganos-control-helper \
     scripts/generate-all-assets.py \
     scripts/generate-alpha3-assets.py; do
@@ -220,11 +230,11 @@ grep -q '2.0_gos27-00' editions/user/includes.chroot/etc/calamares/branding/gano
 grep -q 'Made with' editions/user/includes.chroot/etc/calamares/branding/ganos/show.qml || fail "Installer credits"
 grep -q '^  - users$' editions/user/includes.chroot/etc/calamares/settings.conf || fail "Default Calamares users step preserved"
 grep -q 'Start GanOS - SAFE MODE' config/includes.chroot/etc/grub.d/09_ganos_menu || fail "GRUB Safe Mode entry"
-grep -q 'Boot into GanOS Recovery (Needs USB recovery drive)' config/includes.chroot/etc/grub.d/09_ganos_menu || fail "GRUB USB Recovery entry"
-ok "All GanOS 27.0.0 Obsidian Beta specification assertions passed"
+grep -q 'Boot into GanOS Recovery' config/includes.chroot/etc/grub.d/09_ganos_menu || fail "GRUB Recovery entry"
+ok "All GanOS 27.0.0 Obsidian Beta 2 specification assertions passed"
 
 echo ""
-echo "=== 9. GanOS CONTROLLLSSS Plasmoid, Control Helper, Starter Wallpaper & Beta Stage ==="
+echo "=== 9. GanOS CONTROLLLSSS Plasmoid, Control Helper, Starter Wallpaper & Beta 2 Stage ==="
 PLASMOID_DIR="editions/user/includes.chroot/usr/share/plasma/plasmoids/org.ganos.controlllsss"
 [[ -f "${PLASMOID_DIR}/metadata.json" ]] || fail "Missing org.ganos.controlllsss metadata.json"
 for qml in main.qml QuickControlsGrid.qml QuickTile.qml PlaybackCard.qml EventsPanel.qml SettingsBar.qml; do
@@ -253,13 +263,149 @@ assert isinstance(data["power"].get("hasBattery"), bool)
 print("ganos-control-helper status JSON schema OK:", ", ".join(required))
 PY
 
-# Verify Starter Xfce dedicated wallpaper & Beta release stage strings
+# Verify Starter Xfce dedicated wallpaper & Beta 2 release stage strings
 [[ -s "editions/starter/includes.chroot/usr/share/wallpapers/GanOS-Starter-Xfce/contents/images/1920x1080.png" ]] || fail "Missing GanOS-Starter-Xfce wallpaper"
 grep -q 'GanOS-Starter-Xfce' editions/starter/hooks/normal/0300-ganos-starter-setup.hook.chroot || fail "Starter hook not using GanOS-Starter-Xfce"
 grep -q 'GanOS-Obsidian-NoBranding' editions/legacy/hooks/normal/0300-ganos-legacy-setup.hook.chroot || fail "Legacy hook should use GanOS-Obsidian-NoBranding"
-grep -q 'GANOS_RELEASE_STAGE="Beta"' config/hooks/normal/0100-ganos-branding.hook.chroot || fail "Branding hook not set to Beta"
+grep -q 'GANOS_RELEASE_STAGE="Beta 2"' config/hooks/normal/0100-ganos-branding.hook.chroot || fail "Branding hook not set to Beta 2"
 [[ -s "docs/GANOS_CONTROLLLSSS.md" ]] || fail "Missing docs/GANOS_CONTROLLLSSS.md"
-ok "GanOS CONTROLLLSSS plasmoid, control helper, Starter Xfce wallpaper & Beta stage verified"
+ok "GanOS CONTROLLLSSS plasmoid, control helper, Starter Xfce wallpaper & Beta 2 stage verified"
+
+echo ""
+echo "=== 10. GanOS Beta 2 Suite (.ganupd, Recovery, Updater, Compatibility, Migration & Inspector) ==="
+# Desktop launchers, SVG icons, Polkit & Ed25519 release public key
+for app in ganos-updater ganos-compatibility-center ganos-migration-tool ganos-system-inspector; do
+    [[ -s "editions/user/includes.chroot/usr/share/applications/${app}.desktop" ]] || fail "Missing launcher ${app}.desktop"
+done
+for ic in ganos-updater ganos-compatibility ganos-migration ganos-inspector; do
+    [[ -s "config/includes.chroot/usr/share/icons/GanOS-Obsidian/scalable/apps/${ic}.svg" ]] || fail "Missing icon ${ic}.svg"
+done
+[[ -s "config/includes.chroot/etc/ganos/keys/ganos-release.pub" ]] || fail "Missing Ed25519 release public key"
+[[ -s "editions/user/includes.chroot/usr/share/polkit-1/actions/org.ganos.updater.policy" ]] || fail "Missing Updater Polkit policy"
+[[ -s "config/includes.chroot/usr/lib/systemd/system/ganos-recovery.target" ]] || fail "Missing ganos-recovery.target"
+[[ -s "config/includes.chroot/usr/lib/systemd/system/ganos-recovery.service" ]] || fail "Missing ganos-recovery.service"
+
+# Verify all 6 required Recovery sections
+REC_OUT="$(python3 config/includes.chroot/usr/sbin/ganos-recovery --list-sections)"
+for sec in "System Repair" "System Restore" "Boot Repair" "Update Recovery" "Utilities" "Terminals"; do
+    grep -q "${sec}" <<<"${REC_OUT}" || fail "Missing Recovery section: ${sec}"
+done
+
+# End-to-end .ganupd naming, Ed25519 signing, tamper rejection, recovery apply & rollback test
+python3 - <<'PY'
+import os, pathlib, subprocess, sys, tempfile
+sys.path.insert(0, "config/includes.chroot/usr/lib")
+from ganos.ganupd import (
+    parse_ganupd_filename, format_ganupd_filename, verify_package,
+    stage_for_recovery, apply_in_recovery, restore_rollback, list_rollbacks, load_history
+)
+
+assert parse_ganupd_filename("ganos-27_1_0-x86_64-update.ganupd").version_str == "27.1.0"
+assert parse_ganupd_filename("ganos-27_1_0-aarch64-update.ganupd").arch == "aarch64"
+assert parse_ganupd_filename("ganos-27_1_0-i386-update.ganupd").arch == "i386"
+assert parse_ganupd_filename("ganos-27.1.0-x86_64-update.ganupd") is None
+assert parse_ganupd_filename("ganos-27_1_0-riscv64-update.ganupd") is None
+assert format_ganupd_filename(27, 1, 0, "x86_64") == "ganos-27_1_0-x86_64-update.ganupd"
+
+with tempfile.TemporaryDirectory(prefix="ganos-b2-test-") as td:
+    tp = pathlib.Path(td)
+    priv = tp / "test.key"
+    pub = tp / "test.pub"
+    subprocess.run(["openssl", "genpkey", "-algorithm", "ED25519", "-out", str(priv)], check=True)
+    subprocess.run(["openssl", "pkey", "-in", str(priv), "-pubout", "-out", str(pub)], check=True)
+
+    payload = tp / "payload"
+    (payload / "etc").mkdir(parents=True)
+    (payload / "etc" / "ganos-test-marker").write_text("UPDATED-27.1.0\n", encoding="utf-8")
+
+    out_dir = tp / "out"
+    subprocess.run([
+        "python3", "config/includes.chroot/usr/bin/ganos-pack-update",
+        "--version", "27.1.0", "--arch", "x86_64",
+        "--payload-dir", str(payload), "--privkey", str(priv), "--out-dir", str(out_dir)
+    ], check=True, stdout=subprocess.DEVNULL)
+
+    pkg = out_dir / "ganos-27_1_0-x86_64-update.ganupd"
+    vr = verify_package(pkg, pubkey_path=pub, target_arch="x86_64")
+    assert vr.valid, f"Valid package failed verification: {vr.errors}"
+
+    # Verify wrong-key / tampered package is strictly REJECTED
+    wrong_vr = verify_package(pkg, pubkey_path=pathlib.Path("config/includes.chroot/etc/ganos/keys/ganos-release.pub"), target_arch="x86_64")
+    assert not wrong_vr.valid, "Package signed with wrong key MUST be rejected!"
+
+    # Test staging, recovery application into mock rootfs, and rollback
+    mock_root = tp / "root"
+    (mock_root / "etc").mkdir(parents=True)
+    (mock_root / "etc" / "ganos-test-marker").write_text("ORIGINAL-27.0.0\n", encoding="utf-8")
+    state_dir = tp / "state"
+    grub_cfg = tp / "grub" / "ganos-recovery-cmd.cfg"
+    grub_cfg.parent.mkdir(parents=True)
+
+    ok_s, msg_s, staged_p = stage_for_recovery(pkg, pubkey_path=pub, state_dir=state_dir, grub_cfg_path=grub_cfg, set_grub_reboot=False)
+    assert ok_s and staged_p.exists() and "--update-" in grub_cfg.read_text(encoding="utf-8")
+
+    ok_a, msg_a = apply_in_recovery(staged_p, root_dir=mock_root, pubkey_path=pub, state_dir=state_dir, grub_cfg_path=grub_cfg)
+    assert ok_a, msg_a
+    assert (mock_root / "etc" / "ganos-test-marker").read_text(encoding="utf-8") == "UPDATED-27.1.0\n"
+    assert not grub_cfg.exists(), "One-shot GRUB trigger must be cleared after apply"
+
+    rbs = list_rollbacks(state_dir)
+    assert len(rbs) == 1
+    ok_r, msg_r = restore_rollback(rbs[0]["timestamp"], root_dir=mock_root, state_dir=state_dir)
+    assert ok_r and (mock_root / "etc" / "ganos-test-marker").read_text(encoding="utf-8") == "ORIGINAL-27.0.0\n"
+    assert len(load_history(state_dir)) >= 3
+print(".ganupd naming, Ed25519 signature, rejection, recovery apply & rollback OK")
+PY
+
+# Test Compatibility Center CLI JSON
+COMPAT_JSON="$(python3 editions/user/includes.chroot/usr/bin/ganos-compatibility-center --json)"
+grep -q '"Compatible"' <<<"${COMPAT_JSON}" || fail "Compatibility Center JSON output"
+
+# Test Migration Tool safe read-only migration & SSH permission preservation
+python3 - <<'PY'
+import os, pathlib, stat, subprocess, tempfile
+with tempfile.TemporaryDirectory(prefix="ganos-mig-") as td:
+    tp = pathlib.Path(td)
+    src = tp / "old_home"
+    dst = tp / "new_home"
+    (src / "Documents").mkdir(parents=True)
+    (src / ".ssh").mkdir(parents=True)
+    (src / "Documents" / "notes.txt").write_text("hello ganos\n", encoding="utf-8")
+    (src / ".ssh" / "id_ed25519").write_text("DUMMY_KEY\n", encoding="utf-8")
+    os.chmod(src / ".ssh" / "id_ed25519", 0o600)
+    dst.mkdir()
+    subprocess.run([
+        "python3", "editions/user/includes.chroot/usr/bin/ganos-migration-tool",
+        "--migrate", str(src), str(dst), "--categories", "Documents,SSH Keys & Config"
+    ], check=True, stdout=subprocess.DEVNULL)
+    assert (dst / "Documents" / "notes.txt").read_text(encoding="utf-8") == "hello ganos\n"
+    assert (src / "Documents" / "notes.txt").exists(), "Source file must NEVER be deleted!"
+    assert stat.S_IMODE((dst / ".ssh").stat().st_mode) == 0o700
+    assert stat.S_IMODE((dst / ".ssh" / "id_ed25519").stat().st_mode) == 0o600
+print("Migration Tool safe copy & permission preservation OK")
+PY
+
+# Test System Inspector privacy redaction engine
+python3 - <<'PY'
+import importlib.machinery, importlib.util
+loader = importlib.machinery.SourceFileLoader("gsi", "editions/user/includes.chroot/usr/bin/ganos-system-inspector")
+spec = importlib.util.spec_from_loader(loader.name, loader)
+mod = importlib.util.module_from_spec(spec)
+loader.exec_module(mod)
+sample = (
+    "password=SuperSecret123\n"
+    "Authorization: Bearer abcdef1234567890TOKEN\n"
+    "token=ghp_1234567890abcdefghijklmnopqrstuv\n"
+    "-----BEGIN OPENSSH PRIVATE KEY-----\nSECRETKEYDATA\n-----END OPENSSH PRIVATE KEY-----\n"
+    "ip=192.168.1.42 mac=aa:bb:cc:dd:ee:ff\n"
+)
+redacted = mod.redact_text(sample, redact_network=True, redact_username=True)
+for forbidden in ("SuperSecret123", "abcdef1234567890TOKEN", "ghp_1234567890", "SECRETKEYDATA", "192.168.1.42", "aa:bb:cc:dd:ee:ff"):
+    assert forbidden not in redacted, f"Secret leaked in redacted output: {forbidden}"
+print("System Inspector privacy redaction engine OK")
+PY
+
+ok "GanOS Beta 2 suite (.ganupd, Recovery, Updater, Compatibility, Migration & System Inspector) verified"
 
 echo ""
 echo "ALL ${PASS} AUTOMATED VERIFICATION SUITES PASSED!"

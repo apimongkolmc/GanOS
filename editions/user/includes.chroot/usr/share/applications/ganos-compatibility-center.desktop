@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=GanOS Compatibility Center
+GenericName=Hardware & Software Compatibility Checker
+Comment=Check application, Debian package, architecture, and hardware compatibility on GanOS
+Exec=/usr/bin/ganos-compatibility-center
+Icon=ganos-compatibility
+Terminal=false
+Categories=System;Settings;Qt;
+Keywords=compatibility;hardware;packages;architecture;ganos;
+StartupNotify=true

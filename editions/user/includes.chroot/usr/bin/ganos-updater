@@ -1,0 +1,536 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""GanOS 27.0.0 Obsidian — Official GanOS Updater (GUI + CLI).
+
+Features:
+- Checks the official GanOS GitHub repository for releases.
+- Detects current GanOS version, edition, and CPU architecture (x86_64/aarch64/i386).
+- Identifies compatible .ganupd packages matching:
+    ganos-[mainver]_[minor]_[minor2]-[arch]-update.ganupd
+- Displays release info & changelogs.
+- Downloads .ganupd packages with progress & safe resume/cancel handling.
+- Verifies SHA-256 checksums and Ed25519 signatures (never executes unverified packages).
+- Stages verified updates for GanOS Recovery (--update-<file>) and triggers reboot.
+- Maintains persistent update history.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+import urllib.error
+import urllib.request
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+sys.path.insert(0, "/usr/lib")
+_parents = Path(__file__).resolve().parents
+if len(_parents) > 4:
+    sys.path.insert(0, str(_parents[4] / "config/includes.chroot/usr/lib"))
+
+from ganos.ganupd import (  # noqa: E402
+    DEFAULT_PUBKEY_PATH,
+    DEFAULT_STATE_DIR,
+    GITHUB_RELEASES_API,
+    load_history,
+    normalize_arch,
+    parse_ganupd_filename,
+    parse_version_tuple,
+    verify_package,
+)
+
+
+def fetch_github_releases(timeout: int = 12) -> List[Dict[str, Any]]:
+    req = urllib.request.Request(
+        GITHUB_RELEASES_API,
+        headers={
+            "Accept": "application/vnd.github+json",
+            "User-Agent": "GanOS-Updater/27.0.0-beta2",
+        },
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        data = json.loads(resp.read().decode("utf-8", errors="replace"))
+        return data if isinstance(data, list) else []
+
+
+def extract_compatible_updates(releases: List[Dict[str, Any]], host_arch: str) -> List[Dict[str, Any]]:
+    """Inspect GitHub releases and find compatible .ganupd assets plus release metadata."""
+    results: List[Dict[str, Any]] = []
+    for rel in releases:
+        tag = rel.get("tag_name", "")
+        name = rel.get("name") or tag
+        body = rel.get("body") or "No release notes provided."
+        published = (rel.get("published_at") or "")[:10]
+        prerelease = bool(rel.get("prerelease", False))
+        assets = rel.get("assets") or []
+
+        matching_asset = None
+        sha_asset = None
+        for a in assets:
+            aname = a.get("name", "")
+            parsed = parse_ganupd_filename(aname)
+            if parsed and parsed.arch == host_arch:
+                matching_asset = {
+                    "name": aname,
+                    "url": a.get("browser_download_url", ""),
+                    "size": int(a.get("size", 0)),
+                    "version": parsed.version_str,
+                    "arch": parsed.arch,
+                }
+            elif matching_asset and aname == matching_asset["name"] + ".sha256":
+                sha_asset = a.get("browser_download_url", "")
+
+        results.append(
+            {
+                "tag": tag,
+                "name": name,
+                "published": published,
+                "prerelease": prerelease,
+                "changelog": body,
+                "ganupd_asset": matching_asset,
+                "sha256_url": sha_asset,
+                "html_url": rel.get("html_url", ""),
+            }
+        )
+    return results
+
+
+def run_cli(args: argparse.Namespace) -> int:
+    host_arch = normalize_arch()
+    if args.verify:
+        res = verify_package(Path(args.verify))
+        print(json.dumps(res.to_dict(), indent=2))
+        return 0 if res.valid else 1
+    if args.history:
+        print(json.dumps(load_history(), indent=2))
+        return 0
+    if args.check:
+        try:
+            rels = fetch_github_releases()
+            parsed = extract_compatible_updates(rels, host_arch)
+            print(json.dumps({"arch": host_arch, "releases_found": len(parsed), "releases": parsed[:5]}, indent=2))
+            return 0
+        except Exception as exc:
+            print(json.dumps({"arch": host_arch, "error": str(exc)}, indent=2))
+            return 1
+    return 0
+
+
+def run_gui() -> int:
+    from PyQt6.QtCore import Qt, QThread, pyqtSignal
+    from PyQt6.QtWidgets import (
+        QApplication,
+        QFileDialog,
+        QHBoxLayout,
+        QLabel,
+        QListWidget,
+        QListWidgetItem,
+        QMainWindow,
+        QMessageBox,
+        QPlainTextEdit,
+        QProgressBar,
+        QPushButton,
+        QTabWidget,
+        QTableWidget,
+        QTableWidgetItem,
+        QVBoxLayout,
+        QWidget,
+    )
+    from ganos.theme import apply_ganos_theme, get_ganos_identity, make_card, make_header
+
+    class ReleaseCheckWorker(QThread):
+        finished_ok = pyqtSignal(list)
+        failed = pyqtSignal(str)
+
+        def __init__(self, arch: str) -> None:
+            super().__init__()
+            self.arch = arch
+
+        def run(self) -> None:
+            try:
+                rels = fetch_github_releases()
+                self.finished_ok.emit(extract_compatible_updates(rels, self.arch))
+            except Exception as exc:
+                self.failed.emit(str(exc))
+
+    class DownloadWorker(QThread):
+        progress = pyqtSignal(int, str)
+        finished_ok = pyqtSignal(str, str)
+        failed = pyqtSignal(str)
+
+        def __init__(self, url: str, dest: Path, sha_url: Optional[str] = None) -> None:
+            super().__init__()
+            self.url = url
+            self.dest = dest
+            self.sha_url = sha_url
+            self._cancel = False
+
+        def cancel(self) -> None:
+            self._cancel = True
+
+        def run(self) -> None:
+            part = Path(str(self.dest) + ".part")
+            try:
+                self.dest.parent.mkdir(parents=True, exist_ok=True)
+                req = urllib.request.Request(self.url, headers={"User-Agent": "GanOS-Updater/27.0.0-beta2"})
+                with urllib.request.urlopen(req, timeout=30) as resp:
+                    total = int(resp.headers.get("Content-Length") or 0)
+                    done = 0
+                    with part.open("wb") as out:
+                        while True:
+                            if self._cancel:
+                                part.unlink(missing_ok=True)
+                                self.failed.emit("Download cancelled by user.")
+                                return
+                            chunk = resp.read(65536)
+                            if not chunk:
+                                break
+                            out.write(chunk)
+                            done += len(chunk)
+                            if total > 0:
+                                pct = int(done * 100 / total)
+                                self.progress.emit(pct, f"Downloading... {done // 1024} KB / {total // 1024} KB")
+                            else:
+                                self.progress.emit(50, f"Downloading... {done // 1024} KB")
+                os.replace(part, self.dest)
+
+                expected_sha = ""
+                if self.sha_url:
+                    try:
+                        with urllib.request.urlopen(self.sha_url, timeout=10) as sresp:
+                            expected_sha = sresp.read().decode("utf-8", errors="replace").strip().split()[0]
+                    except Exception:
+                        expected_sha = ""
+                self.finished_ok.emit(str(self.dest), expected_sha)
+            except Exception as exc:
+                part.unlink(missing_ok=True)
+                self.failed.emit(f"Download failed safely (no system files modified): {exc}")
+
+    class GanOSUpdaterWindow(QMainWindow):
+        def __init__(self) -> None:
+            super().__init__()
+            self.ident = get_ganos_identity()
+            self.releases: List[Dict[str, Any]] = []
+            self.selected_pkg: Optional[Path] = None
+            self.selected_verified: bool = False
+            self.dl_worker: Optional[DownloadWorker] = None
+            self.check_worker: Optional[ReleaseCheckWorker] = None
+
+            self.setWindowTitle("GanOS Updater — 27.0.0 Obsidian")
+            self.resize(960, 660)
+            self.setMinimumSize(780, 540)
+
+            root = QWidget()
+            root.setObjectName("GanOSRoot")
+            self.setCentralWidget(root)
+            main_v = QVBoxLayout(root)
+            main_v.setContentsMargins(0, 0, 0, 0)
+            main_v.setSpacing(0)
+
+            main_v.addWidget(
+                make_header(
+                    "GanOS Updater",
+                    f"Installed: {self.ident['pretty_name']}  •  Arch: {self.ident['arch']}  •  Format: .ganupd",
+                    "ganos-updater",
+                    f"GanOS {self.ident['version']} ({self.ident['stage']})",
+                )
+            )
+
+            body = QWidget()
+            body_v = QVBoxLayout(body)
+            body_v.setContentsMargins(16, 14, 16, 14)
+            body_v.setSpacing(12)
+            main_v.addWidget(body, 1)
+
+            self.tabs = QTabWidget()
+            body_v.addWidget(self.tabs, 1)
+
+            # Tab 1: Available Updates (GitHub)
+            tab_upd = QWidget()
+            upd_v = QVBoxLayout(tab_upd)
+            upd_v.setContentsMargins(12, 12, 12, 12)
+            upd_v.setSpacing(10)
+
+            top_bar = QHBoxLayout()
+            self.status_lbl = QLabel("Ready to check GitHub (apimongkolmc/GanOS) for signed .ganupd updates.")
+            self.btn_check = QPushButton("Check for Updates")
+            self.btn_check.setObjectName("PrimaryButton")
+            self.btn_check.clicked.connect(self.check_updates)
+            self.btn_local = QPushButton("Select Local .ganupd Package...")
+            self.btn_local.clicked.connect(self.select_local_package)
+            top_bar.addWidget(self.status_lbl, 1)
+            top_bar.addWidget(self.btn_local)
+            top_bar.addWidget(self.btn_check)
+            upd_v.addLayout(top_bar)
+
+            split = QHBoxLayout()
+            self.rel_list = QListWidget()
+            self.rel_list.setMinimumWidth(280)
+            self.rel_list.currentRowChanged.connect(self.on_release_selected)
+            split.addWidget(self.rel_list, 1)
+
+            detail_card, detail_v = make_card("Release Information & Changelog")
+            self.rel_meta_lbl = QLabel("Select a release from the left or choose a local .ganupd package.")
+            self.rel_meta_lbl.setWordWrap(True)
+            self.changelog_view = QPlainTextEdit()
+            self.changelog_view.setReadOnly(True)
+            detail_v.addWidget(self.rel_meta_lbl)
+            detail_v.addWidget(self.changelog_view, 1)
+            split.addWidget(detail_card, 2)
+            upd_v.addLayout(split, 1)
+
+            # Verification & Staging Bar
+            action_card, act_v = make_card("Verification & Recovery Update Workflow")
+            self.verify_lbl = QLabel(
+                f"Package naming convention: ganos-[mainver]_[minor]_[minor2]-{self.ident['arch']}-update.ganupd  "
+                f"•  Public Key: {DEFAULT_PUBKEY_PATH}"
+            )
+            self.verify_lbl.setWordWrap(True)
+            self.progress_bar = QProgressBar()
+            self.progress_bar.setValue(0)
+            self.progress_bar.setFormat("%p% — Idle")
+
+            btn_row = QHBoxLayout()
+            self.btn_download = QPushButton("Download .ganupd")
+            self.btn_download.setEnabled(False)
+            self.btn_download.clicked.connect(self.download_selected_release)
+            self.btn_cancel_dl = QPushButton("Cancel Download")
+            self.btn_cancel_dl.setEnabled(False)
+            self.btn_cancel_dl.clicked.connect(self.cancel_download)
+            self.btn_stage = QPushButton("Stage & Reboot into GanOS Recovery")
+            self.btn_stage.setObjectName("PrimaryButton")
+            self.btn_stage.setEnabled(False)
+            self.btn_stage.clicked.connect(self.stage_and_reboot)
+            btn_row.addWidget(self.btn_download)
+            btn_row.addWidget(self.btn_cancel_dl)
+            btn_row.addStretch(1)
+            btn_row.addWidget(self.btn_stage)
+
+            act_v.addWidget(self.verify_lbl)
+            act_v.addWidget(self.progress_bar)
+            act_v.addLayout(btn_row)
+            upd_v.addWidget(action_card)
+
+            self.tabs.addTab(tab_upd, "Updates & Verification")
+
+            # Tab 2: Update History
+            tab_hist = QWidget()
+            hist_v = QVBoxLayout(tab_hist)
+            hist_v.setContentsMargins(12, 12, 12, 12)
+            self.hist_table = QTableWidget(0, 5)
+            self.hist_table.setHorizontalHeaderLabels(["Timestamp (UTC)", "Action", "Status", "Package", "Version / Details"])
+            self.hist_table.horizontalHeader().setStretchLastSection(True)
+            self.hist_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+            hist_v.addWidget(self.hist_table)
+            btn_refresh_hist = QPushButton("Refresh History")
+            btn_refresh_hist.clicked.connect(self.refresh_history)
+            hist_v.addWidget(btn_refresh_hist, alignment=Qt.AlignmentFlag.AlignRight)
+            self.tabs.addTab(tab_hist, "Update History")
+
+            self.refresh_history()
+            self.check_updates()
+
+        def check_updates(self) -> None:
+            self.btn_check.setEnabled(False)
+            self.status_lbl.setText("Checking GitHub (apimongkolmc/GanOS) for releases...")
+            self.check_worker = ReleaseCheckWorker(self.ident["arch"])
+            self.check_worker.finished_ok.connect(self.on_releases_loaded)
+            self.check_worker.failed.connect(self.on_releases_failed)
+            self.check_worker.start()
+
+        def on_releases_loaded(self, rels: List[Dict[str, Any]]) -> None:
+            self.btn_check.setEnabled(True)
+            self.releases = rels
+            self.rel_list.clear()
+            compat_count = 0
+            for r in rels:
+                has_pkg = r["ganupd_asset"] is not None
+                if has_pkg:
+                    compat_count += 1
+                badge = " [.ganupd]" if has_pkg else " [ISO Release]"
+                item = QListWidgetItem(f"{r['name']} ({r['published']}){badge}")
+                self.rel_list.addItem(item)
+            if rels:
+                self.rel_list.setCurrentRow(0)
+            self.status_lbl.setText(
+                f"Checked GitHub: {len(rels)} release(s) found, {compat_count} with compatible "
+                f"{self.ident['arch']} .ganupd update package(s)."
+            )
+
+        def on_releases_failed(self, err: str) -> None:
+            self.btn_check.setEnabled(True)
+            self.status_lbl.setText(f"GitHub check unavailable ({err}). You can still verify a local .ganupd file.")
+
+        def on_release_selected(self, row: int) -> None:
+            if row < 0 or row >= len(self.releases):
+                return
+            r = self.releases[row]
+            asset = r["ganupd_asset"]
+            if asset:
+                sz_mb = asset["size"] / (1024 * 1024)
+                self.rel_meta_lbl.setText(
+                    f"Release: {r['name']}  •  Tag: {r['tag']}  •  Published: {r['published']}\n"
+                    f"Compatible Update Package: {asset['name']} ({sz_mb:.2f} MiB)"
+                )
+                self.btn_download.setEnabled(True)
+            else:
+                self.rel_meta_lbl.setText(
+                    f"Release: {r['name']}  •  Tag: {r['tag']}  •  Published: {r['published']}\n"
+                    f"No {self.ident['arch']} .ganupd package attached to this release (full ISO release only)."
+                )
+                self.btn_download.setEnabled(False)
+            self.changelog_view.setPlainText(r["changelog"])
+
+        def download_selected_release(self) -> None:
+            row = self.rel_list.currentRow()
+            if row < 0 or row >= len(self.releases):
+                return
+            asset = self.releases[row]["ganupd_asset"]
+            if not asset:
+                return
+            dl_dir = Path.home() / ".cache" / "ganos-updater"
+            dest = dl_dir / asset["name"]
+            self.btn_download.setEnabled(False)
+            self.btn_cancel_dl.setEnabled(True)
+            self.btn_stage.setEnabled(False)
+            self.dl_worker = DownloadWorker(asset["url"], dest, self.releases[row].get("sha256_url"))
+            self.dl_worker.progress.connect(self.on_dl_progress)
+            self.dl_worker.finished_ok.connect(self.on_dl_finished)
+            self.dl_worker.failed.connect(self.on_dl_failed)
+            self.dl_worker.start()
+
+        def cancel_download(self) -> None:
+            if self.dl_worker:
+                self.dl_worker.cancel()
+
+        def on_dl_progress(self, pct: int, msg: str) -> None:
+            self.progress_bar.setValue(pct)
+            self.progress_bar.setFormat(f"%p% — {msg}")
+
+        def on_dl_finished(self, path_str: str, expected_sha: str) -> None:
+            self.btn_download.setEnabled(True)
+            self.btn_cancel_dl.setEnabled(False)
+            self.progress_bar.setValue(100)
+            self.progress_bar.setFormat("100% — Download complete, verifying...")
+            self.verify_local_package(Path(path_str), expected_sha or None)
+
+        def on_dl_failed(self, err: str) -> None:
+            self.btn_download.setEnabled(True)
+            self.btn_cancel_dl.setEnabled(False)
+            self.progress_bar.setValue(0)
+            self.progress_bar.setFormat("0% — Failed")
+            QMessageBox.warning(self, "Download Failed", err)
+
+        def select_local_package(self) -> None:
+            fname, _ = QFileDialog.getOpenFileName(
+                self,
+                "Select Official GanOS Update Package (.ganupd)",
+                str(Path.home()),
+                "GanOS Update Packages (*.ganupd);;All Files (*)",
+            )
+            if fname:
+                self.verify_local_package(Path(fname))
+
+        def verify_local_package(self, pkg: Path, expected_sha: Optional[str] = None) -> None:
+            res = verify_package(pkg, expected_sha256=expected_sha)
+            self.selected_pkg = pkg
+            self.selected_verified = res.valid
+            if res.valid:
+                ver = res.manifest.get("version", "?")
+                self.verify_lbl.setText(
+                    f"VERIFIED: {pkg.name}  •  Target: GanOS {ver} ({res.manifest.get('arch')})\n"
+                    f"Ed25519 Signature: VALID  •  SHA-256: {res.sha256[:24]}..."
+                )
+                self.changelog_view.setPlainText(
+                    f"Local Verified Package: {pkg.name}\n"
+                    f"Target Version: {ver}\n"
+                    f"Files in Payload: {len(res.manifest.get('files', {}))}\n\n"
+                    f"Changelog:\n{res.manifest.get('changelog', '')}"
+                )
+                self.progress_bar.setValue(100)
+                self.progress_bar.setFormat("100% — Cryptographically Verified & Ready to Stage")
+                self.btn_stage.setEnabled(True)
+            else:
+                self.btn_stage.setEnabled(False)
+                self.progress_bar.setValue(0)
+                self.progress_bar.setFormat("Verification Failed — Rejected")
+                err_txt = "\n".join(f"• {e}" for e in res.errors)
+                self.verify_lbl.setText(f"REJECTED (Unverified Package): {pkg.name}")
+                QMessageBox.critical(
+                    self,
+                    "Update Verification Failed",
+                    f"GanOS Updater refuses to stage or install an unverified package.\n\n{err_txt}",
+                )
+
+        def stage_and_reboot(self) -> None:
+            if not self.selected_pkg or not self.selected_verified:
+                return
+            reply = QMessageBox.question(
+                self,
+                "Confirm Recovery Update",
+                f"Stage verified package '{self.selected_pkg.name}' and prepare GanOS Recovery "
+                f"with argument '--update-{self.selected_pkg.name}'?\n\n"
+                "You can choose to reboot immediately or stage for your next restart.",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            )
+            if reply != QMessageBox.StandardButton.Yes:
+                return
+
+            helper = "/usr/libexec/ganos-updater-helper"
+            cmd = [helper, "stage", str(self.selected_pkg)]
+            if os.geteuid() != 0 and subprocess.run(["which", "pkexec"], capture_output=True).returncode == 0:
+                cmd = ["pkexec"] + cmd
+
+            proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+            if proc.returncode != 0:
+                QMessageBox.critical(
+                    self,
+                    "Staging Failed",
+                    proc.stderr.strip() or proc.stdout.strip() or "Failed to stage update.",
+                )
+                return
+
+            self.refresh_history()
+            rb = QMessageBox.question(
+                self,
+                "Update Staged for GanOS Recovery",
+                f"{proc.stdout.strip()}\n\nReboot into GanOS Recovery now to apply the update?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            )
+            if rb == QMessageBox.StandardButton.Yes:
+                subprocess.run(["systemctl", "reboot"], check=False)
+
+        def refresh_history(self) -> None:
+            hist = load_history()
+            self.hist_table.setRowCount(len(hist))
+            for i, row in enumerate(hist):
+                self.hist_table.setItem(i, 0, QTableWidgetItem(str(row.get("timestamp", ""))[:19].replace("T", " ")))
+                self.hist_table.setItem(i, 1, QTableWidgetItem(str(row.get("action", ""))))
+                self.hist_table.setItem(i, 2, QTableWidgetItem(str(row.get("status", ""))))
+                self.hist_table.setItem(i, 3, QTableWidgetItem(str(row.get("package", ""))))
+                detail = row.get("version") or row.get("error") or row.get("detail") or ""
+                self.hist_table.setItem(i, 4, QTableWidgetItem(str(detail)))
+
+    app = QApplication(sys.argv)
+    apply_ganos_theme(app, "ganos-updater")
+    win = GanOSUpdaterWindow()
+    win.show()
+    return app.exec()
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="GanOS 27.0.0 Obsidian — Official OS Updater")
+    ap.add_argument("--check", action="store_true", help="Check GitHub releases in CLI JSON mode")
+    ap.add_argument("--verify", metavar="FILE", help="Verify a .ganupd package in CLI mode")
+    ap.add_argument("--history", action="store_true", help="Print update history JSON")
+    args = ap.parse_args()
+    if args.check or args.verify or args.history:
+        return run_cli(args)
+    return run_gui()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=GanOS Updater
+GenericName=Operating System Updater
+Comment=Check GitHub for official signed .ganupd updates and apply them safely via GanOS Recovery
+Exec=/usr/bin/ganos-updater
+Icon=ganos-updater
+Terminal=false
+Categories=System;Settings;Qt;
+Keywords=update;upgrade;ganupd;recovery;ganos;
+StartupNotify=true

@@ -1,0 +1,24 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Privileged helper for GanOS Updater (invoked via pkexec)."""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, "/usr/lib")
+from ganos.ganupd import stage_for_recovery  # noqa: E402
+
+
+def main() -> int:
+    if len(sys.argv) < 3 or sys.argv[1] != "stage":
+        print("Usage: ganos-updater-helper stage <path-to-.ganupd>", file=sys.stderr)
+        return 2
+    ok, msg, _ = stage_for_recovery(Path(sys.argv[2]))
+    print(msg)
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

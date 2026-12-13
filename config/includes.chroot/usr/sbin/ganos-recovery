@@ -1,0 +1,449 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""GanOS 27.0.0 Obsidian — Official GanOS Recovery Environment.
+
+Dedicated recovery console containing six official sections:
+  1. System Repair
+  2. System Restore
+  3. Boot Repair
+  4. Update Recovery  (also processes --update-<file> from GanOS Updater)
+  5. Utilities
+  6. Terminals
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+from typing import Optional
+
+sys.path.insert(0, "/usr/lib")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+
+from ganos.ganupd import (  # noqa: E402
+    DEFAULT_STATE_DIR,
+    apply_in_recovery,
+    clear_recovery_trigger,
+    list_rollbacks,
+    load_history,
+    restore_rollback,
+    verify_package,
+)
+
+try:
+    from rich.console import Console
+    from rich.panel import Panel
+    from rich.table import Table
+    from rich.text import Text
+    HAS_RICH = True
+except ImportError:
+    HAS_RICH = False
+
+
+SECTIONS = [
+    ("1", "System Repair", "Repair broken packages (dpkg/apt), verify GanOS files, inspect filesystems"),
+    ("2", "System Restore", "Roll back .ganupd updates, inspect Timeshift snapshots, restore configs"),
+    ("3", "Boot Repair", "Inspect EFI/BIOS boot entries, regenerate GRUB2 config & initramfs"),
+    ("4", "Update Recovery", "Verify & apply staged .ganupd update packages, view update history"),
+    ("5", "Utilities", "Disk & partition overview, network status, hardware summary"),
+    ("6", "Terminals", "Launch Root Recovery Shell, inspect systemd boot logs & dmesg"),
+]
+
+
+class RecoveryConsole:
+    def __init__(self) -> None:
+        self.console = Console(force_terminal=True) if HAS_RICH else None
+
+    def clear(self) -> None:
+        if os.isatty(1):
+            os.system("clear")
+
+    def banner(self, subtitle: str = "Dedicated System Recovery & Update Environment") -> None:
+        if self.console:
+            title = Text("GanOS 27.0.0 Obsidian — GanOS Recovery", style="bold #22D3EE")
+            body = Text(
+                f"{subtitle}\n"
+                "GanOS and Debian GNU/Linux comes with ABSOLUTELY NO WARRANTY, "
+                "to the extent permitted by applicable law",
+                style="#D8B4FE",
+            )
+            self.console.print(Panel(body, title=title, border_style="#7C3AED", padding=(0, 2)))
+        else:
+            print("=" * 72)
+            print("  GanOS 27.0.0 Obsidian — GanOS Recovery")
+            print(f"  {subtitle}")
+            print("=" * 72)
+
+    def info(self, msg: str) -> None:
+        if self.console:
+            self.console.print(f"[#22D3EE][INFO][/#22D3EE] {msg}")
+        else:
+            print(f"[INFO] {msg}")
+
+    def ok(self, msg: str) -> None:
+        if self.console:
+            self.console.print(f"[bold green][ OK ][/bold green] {msg}")
+        else:
+            print(f"[ OK ] {msg}")
+
+    def err(self, msg: str) -> None:
+        if self.console:
+            self.console.print(f"[bold red][FAIL][/bold red] {msg}")
+        else:
+            print(f"[FAIL] {msg}")
+
+    def pause(self) -> None:
+        try:
+            input("\nPress ENTER to return to GanOS Recovery menu...")
+        except EOFError:
+            pass
+
+    def confirm(self, prompt: str) -> bool:
+        try:
+            ans = input(f"{prompt} [type YES to confirm]: ").strip()
+            return ans == "YES"
+        except EOFError:
+            return False
+
+    def run_cmd(self, cmd: list[str], title: str) -> int:
+        self.info(f"Running: {title} ({' '.join(cmd)})")
+        proc = subprocess.run(cmd, check=False)
+        if proc.returncode == 0:
+            self.ok(f"{title} completed successfully.")
+        else:
+            self.err(f"{title} exited with status {proc.returncode}.")
+        return proc.returncode
+
+
+def detect_update_arg(argv: list[str]) -> Optional[str]:
+    """Detect --update-<file> from CLI args or /proc/cmdline."""
+    for token in argv[1:]:
+        if token.startswith("--update-"):
+            val = token[len("--update-"):].strip()
+            if val:
+                return val
+    try:
+        cmdline = Path("/proc/cmdline").read_text(encoding="utf-8", errors="replace")
+        for token in cmdline.split():
+            if token.startswith("--update-"):
+                val = token[len("--update-"):].strip()
+                if val:
+                    return val
+            if token.startswith("ganos.update="):
+                val = token[len("ganos.update="):].strip()
+                if val:
+                    return val
+    except OSError:
+        pass
+    return None
+
+
+def handle_automated_update(ui: RecoveryConsole, pkg_arg: str, auto_reboot: bool = True) -> int:
+    """Apply a verified .ganupd package triggered by GanOS Updater (--update-<file>)."""
+    ui.clear()
+    ui.banner("Automated Update Recovery Mode (--update)")
+    pkg_path = Path(pkg_arg)
+    if not pkg_path.is_absolute():
+        candidate = DEFAULT_STATE_DIR / "staged" / pkg_arg
+        if candidate.exists():
+            pkg_path = candidate
+
+    ui.info(f"Update package target: {pkg_path}")
+    ok, msg = apply_in_recovery(pkg_path, progress_cb=ui.info)
+    if ok:
+        ui.ok(msg)
+        if auto_reboot and os.geteuid() == 0 and shutil.which("systemctl"):
+            ui.info("Restarting into updated GanOS installation in 5 seconds...")
+            time.sleep(5)
+            subprocess.run(["systemctl", "reboot"], check=False)
+        return 0
+
+    ui.err(msg)
+    clear_recovery_trigger()
+    ui.info("System has been kept bootable. Returning to GanOS Recovery menu...")
+    return 1
+
+
+def section_system_repair(ui: RecoveryConsole) -> None:
+    while True:
+        ui.clear()
+        ui.banner("Section 1 / 6 — System Repair")
+        print("  1) Reconfigure interrupted packages (dpkg --configure -a)")
+        print("  2) Fix broken APT dependencies (apt-get install -f)")
+        print("  3) Verify core GanOS system files & permissions")
+        print("  4) Read-only filesystem & block device status (lsblk -f)")
+        print("  0) Back to Main Menu")
+        choice = input("\nSelect option [0-4]: ").strip()
+        if choice == "0":
+            return
+        elif choice == "1":
+            if ui.confirm("Run 'dpkg --configure -a'?"):
+                ui.run_cmd(["dpkg", "--configure", "-a"], "dpkg configure")
+            ui.pause()
+        elif choice == "2":
+            if ui.confirm("Run 'apt-get install -f -y'?"):
+                ui.run_cmd(["apt-get", "install", "-f", "-y"], "APT dependency repair")
+            ui.pause()
+        elif choice == "3":
+            for p in ("/etc/os-release", "/etc/ganos/disclaimer", "/etc/ganos/keys/ganos-release.pub", "/usr/sbin/ganos-recovery"):
+                if Path(p).exists():
+                    ui.ok(f"Present: {p}")
+                else:
+                    ui.err(f"Missing: {p}")
+            ui.pause()
+        elif choice == "4":
+            ui.run_cmd(["lsblk", "-f"], "Filesystem overview")
+            ui.pause()
+
+
+def section_system_restore(ui: RecoveryConsole) -> None:
+    while True:
+        ui.clear()
+        ui.banner("Section 2 / 6 — System Restore")
+        rollbacks = list_rollbacks()
+        print("  Available .ganupd Rollback Snapshots:")
+        if not rollbacks:
+            print("    (No .ganupd rollback snapshots recorded yet)")
+        else:
+            for idx, rb in enumerate(rollbacks[:10], start=1):
+                print(f"    [{idx}] {rb.get('timestamp')} — {rb.get('package')} (target {rb.get('target_version')})")
+        print("")
+        print("  1) Restore most recent .ganupd rollback snapshot")
+        print("  2) List Timeshift snapshots (if installed)")
+        print("  3) Clear any pending one-shot recovery update trigger")
+        print("  0) Back to Main Menu")
+        choice = input("\nSelect option [0-3]: ").strip()
+        if choice == "0":
+            return
+        elif choice == "1":
+            if not rollbacks:
+                ui.err("No rollback snapshots available.")
+            else:
+                rb_id = rollbacks[0]["timestamp"]
+                if ui.confirm(f"Restore rollback snapshot '{rb_id}'?"):
+                    ok, msg = restore_rollback(rb_id)
+                    (ui.ok if ok else ui.err)(msg)
+            ui.pause()
+        elif choice == "2":
+            if shutil.which("timeshift"):
+                ui.run_cmd(["timeshift", "--list"], "Timeshift snapshots")
+            else:
+                ui.info("Timeshift is not installed in this environment.")
+            ui.pause()
+        elif choice == "3":
+            clear_recovery_trigger()
+            ui.ok("Cleared one-shot GRUB recovery update trigger.")
+            ui.pause()
+
+
+def section_boot_repair(ui: RecoveryConsole) -> None:
+    while True:
+        ui.clear()
+        ui.banner("Section 3 / 6 — Boot Repair")
+        print("  1) Inspect UEFI boot entries (efibootmgr)")
+        print("  2) Regenerate GRUB 2 boot menu (update-grub)")
+        print("  3) Rebuild initial ramdisk (update-initramfs -u)")
+        print("  4) Verify /etc/grub.d/09_ganos_menu executable status")
+        print("  0) Back to Main Menu")
+        choice = input("\nSelect option [0-4]: ").strip()
+        if choice == "0":
+            return
+        elif choice == "1":
+            if shutil.which("efibootmgr"):
+                ui.run_cmd(["efibootmgr", "-v"], "UEFI Boot Entries")
+            else:
+                ui.info("efibootmgr not available or system booted in Legacy BIOS mode.")
+            ui.pause()
+        elif choice == "2":
+            if ui.confirm("Regenerate GRUB configuration with 'update-grub'?"):
+                ui.run_cmd(["update-grub"], "GRUB 2 regeneration")
+            ui.pause()
+        elif choice == "3":
+            if ui.confirm("Rebuild initramfs with 'update-initramfs -u'?"):
+                ui.run_cmd(["update-initramfs", "-u"], "Initramfs rebuild")
+            ui.pause()
+        elif choice == "4":
+            p = Path("/etc/grub.d/09_ganos_menu")
+            if p.exists():
+                os.chmod(p, 0o755)
+                ui.ok("/etc/grub.d/09_ganos_menu is present and executable (0755).")
+            else:
+                ui.err("/etc/grub.d/09_ganos_menu is missing.")
+            ui.pause()
+
+
+def section_update_recovery(ui: RecoveryConsole) -> None:
+    while True:
+        ui.clear()
+        ui.banner("Section 4 / 6 — Update Recovery (.ganupd)")
+        staged_dir = DEFAULT_STATE_DIR / "staged"
+        staged_pkgs = sorted(staged_dir.glob("*.ganupd")) if staged_dir.exists() else []
+        print("  Staged .ganupd packages:")
+        if not staged_pkgs:
+            print("    (None staged in /var/lib/ganos/updates/staged/)")
+        else:
+            for p in staged_pkgs:
+                print(f"    - {p.name}")
+        print("")
+        print("  1) Verify & apply a .ganupd package")
+        print("  2) Verify a .ganupd package (dry check only)")
+        print("  3) View GanOS update history")
+        print("  0) Back to Main Menu")
+        choice = input("\nSelect option [0-3]: ").strip()
+        if choice == "0":
+            return
+        elif choice in ("1", "2"):
+            default_path = str(staged_pkgs[0]) if staged_pkgs else ""
+            raw = input(f"Path to .ganupd file [{default_path}]: ").strip() or default_path
+            if not raw:
+                ui.err("No package path provided.")
+                ui.pause()
+                continue
+            pkg_p = Path(raw)
+            vr = verify_package(pkg_p)
+            if vr.valid:
+                ui.ok(f"VERIFIED: {pkg_p.name} | Version {vr.manifest.get('version')} | SHA-256 {vr.sha256[:16]}...")
+                if choice == "1" and ui.confirm(f"Apply verified update {pkg_p.name} now?"):
+                    ok, msg = apply_in_recovery(pkg_p, progress_cb=ui.info)
+                    (ui.ok if ok else ui.err)(msg)
+            else:
+                ui.err("VERIFICATION FAILED — refusing to apply unverified package:")
+                for e in vr.errors:
+                    print(f"    * {e}")
+            ui.pause()
+        elif choice == "3":
+            hist = load_history()
+            if not hist:
+                ui.info("No update history recorded yet.")
+            else:
+                for entry in hist[:15]:
+                    print(f"  {entry.get('timestamp','')} | {entry.get('action','')} | {entry.get('status','')} | {entry.get('package','')}")
+            ui.pause()
+
+
+def section_utilities(ui: RecoveryConsole) -> None:
+    while True:
+        ui.clear()
+        ui.banner("Section 5 / 6 — Utilities")
+        print("  1) Storage & Disk Usage (lsblk & df -h)")
+        print("  2) Network Interfaces & Connectivity (ip addr)")
+        print("  3) Memory & CPU Overview (free -h & uname -a)")
+        print("  4) Generate GanOS System Inspector CLI Report (/tmp/ganos-recovery-report.txt)")
+        print("  0) Back to Main Menu")
+        choice = input("\nSelect option [0-4]: ").strip()
+        if choice == "0":
+            return
+        elif choice == "1":
+            ui.run_cmd(["lsblk", "-o", "NAME,SIZE,FSTYPE,MOUNTPOINT,LABEL"], "Block Devices")
+            ui.run_cmd(["df", "-h"], "Disk Usage")
+            ui.pause()
+        elif choice == "2":
+            ui.run_cmd(["ip", "-brief", "addr"], "Network Interfaces")
+            ui.pause()
+        elif choice == "3":
+            ui.run_cmd(["uname", "-a"], "Kernel Info")
+            ui.run_cmd(["free", "-h"], "Memory Usage")
+            ui.pause()
+        elif choice == "4":
+            if shutil.which("ganos-system-inspector"):
+                ui.run_cmd(["ganos-system-inspector", "--export", "/tmp/ganos-recovery-report.txt"], "System Inspector Export")
+            else:
+                ui.info("ganos-system-inspector binary not installed on this minimal image.")
+            ui.pause()
+
+
+def section_terminals(ui: RecoveryConsole) -> None:
+    while True:
+        ui.clear()
+        ui.banner("Section 6 / 6 — Terminals & Logs")
+        print("  1) Open Root Recovery Shell (zsh / bash)")
+        print("  2) View Current Boot Systemd Log (journalctl -b -n 60 --no-pager)")
+        print("  3) View Kernel Ring Buffer Errors (dmesg --level=err,warn)")
+        print("  0) Back to Main Menu")
+        choice = input("\nSelect option [0-3]: ").strip()
+        if choice == "0":
+            return
+        elif choice == "1":
+            shell = shutil.which("zsh") or shutil.which("bash") or "/bin/sh"
+            ui.info(f"Launching recovery shell ({shell}). Type 'exit' to return to GanOS Recovery.")
+            subprocess.run([shell], check=False)
+        elif choice == "2":
+            ui.run_cmd(["journalctl", "-b", "-n", "60", "--no-pager"], "Boot Journal")
+            ui.pause()
+        elif choice == "3":
+            ui.run_cmd(["dmesg", "--level=err,warn"], "Kernel Warnings/Errors")
+            ui.pause()
+
+
+def render_main_menu(ui: RecoveryConsole) -> None:
+    ui.clear()
+    ui.banner("Select a Recovery Section (1-6) | R = Reboot | P = Power Off")
+    if ui.console:
+        tbl = Table(show_header=True, header_style="bold #22D3EE", border_style="#7C3AED", expand=True)
+        tbl.add_column("#", width=4, justify="center", style="bold #A78BFA")
+        tbl.add_column("Recovery Section", width=22, style="bold white")
+        tbl.add_column("Capabilities", style="#E9D5FF")
+        for num, name, desc in SECTIONS:
+            tbl.add_row(num, name, desc)
+        ui.console.print(tbl)
+        ui.console.print("\n  [bold #22D3EE][R][/bold #22D3EE] Reboot into GanOS    [bold #F87171][P][/bold #F87171] Power Off Device    [bold #A78BFA][Q][/bold #A78BFA] Exit to TTY\n")
+    else:
+        for num, name, desc in SECTIONS:
+            print(f"  [{num}] {name:<18} — {desc}")
+        print("\n  [R] Reboot into GanOS   [P] Power Off   [Q] Exit\n")
+
+
+def main() -> int:
+    ui = RecoveryConsole()
+
+    # Non-interactive inspection flag for automated testing
+    if "--list-sections" in sys.argv:
+        for num, name, desc in SECTIONS:
+            print(f"{num}. {name}: {desc}")
+        return 0
+
+    no_reboot = "--no-reboot" in sys.argv
+    upd_arg = detect_update_arg(sys.argv)
+    if upd_arg:
+        rc = handle_automated_update(ui, upd_arg, auto_reboot=not no_reboot)
+        if no_reboot or not os.isatty(0):
+            return rc
+
+    while True:
+        render_main_menu(ui)
+        try:
+            choice = input("GanOS Recovery > ").strip().lower()
+        except (EOFError, KeyboardInterrupt):
+            return 0
+        if choice == "1":
+            section_system_repair(ui)
+        elif choice == "2":
+            section_system_restore(ui)
+        elif choice == "3":
+            section_boot_repair(ui)
+        elif choice == "4":
+            section_update_recovery(ui)
+        elif choice == "5":
+            section_utilities(ui)
+        elif choice == "6":
+            section_terminals(ui)
+        elif choice == "r":
+            if ui.confirm("Reboot device into normal GanOS?"):
+                clear_recovery_trigger()
+                subprocess.run(["systemctl", "reboot"], check=False)
+                return 0
+        elif choice == "p":
+            if ui.confirm("Power off device?"):
+                subprocess.run(["systemctl", "poweroff"], check=False)
+                return 0
+        elif choice == "q":
+            return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

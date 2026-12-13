@@ -67,6 +67,7 @@ qml6-module-qtquick
 qml6-module-qtquick-controls
 qml6-module-qtquick-layouts
 qml6-module-qtquick-window
+python3-pyqt6
 
 # Essential KDE Applications
 dolphin

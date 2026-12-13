@@ -1,0 +1,380 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""GanOS 27.0.0 Obsidian — GanOS System Inspector (GUI + CLI).
+
+Collects system identity, CPU/memory/storage/GPU hardware, systemd/kernel
+errors, and package/dependency health into a readable diagnostic report with
+strict automatic privacy redaction before review and export.
+"""
+
+from __future__ import annotations
+
+import argparse
+import getpass
+import json
+import os
+import platform
+import re
+import shutil
+import subprocess
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Dict, List
+
+sys.path.insert(0, "/usr/lib")
+_parents = Path(__file__).resolve().parents
+if len(_parents) > 4:
+    sys.path.insert(0, str(_parents[4] / "config/includes.chroot/usr/lib"))
+
+SECRET_PATTERNS: List[tuple[re.Pattern[str], str]] = [
+    (re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----"), "[REDACTED PRIVATE KEY]"),
+    (re.compile(r"(?i)Bearer\s+[A-Za-z0-9._\-+/=]{8,}"), "Bearer [REDACTED]"),
+    (re.compile(r"(?i)(authorization)\s*:\s*[^\n]+"), r"\1: [REDACTED]"),
+    (re.compile(r"(?i)(password|passwd|secret|token|api[_-]?key|psk|wpa_passphrase)\s*([=:])\s*\S+"), r"\1\2 [REDACTED]"),
+    (re.compile(r"\b(gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9]{20,}|AKIA[0-9A-Z]{16})\b"), "[REDACTED_TOKEN]"),
+]
+
+NETWORK_PRIVACY_PATTERNS: List[tuple[re.Pattern[str], str]] = [
+    (re.compile(r"\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\b"), "[REDACTED_IP]"),
+    (re.compile(r"\b(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}\b"), "[REDACTED_MAC]"),
+]
+
+
+def redact_text(text: str, redact_network: bool = True, redact_username: bool = True) -> str:
+    """Strictly redact secrets, keys, tokens, and optionally IPs/MACs/username."""
+    out = text
+    for pat, repl in SECRET_PATTERNS:
+        out = pat.sub(repl, out)
+    if redact_network:
+        for pat, repl in NETWORK_PRIVACY_PATTERNS:
+            out = pat.sub(repl, out)
+    if redact_username:
+        user = getpass.getuser()
+        if user and user not in ("root", "liveuser", "ganos"):
+            out = re.sub(rf"/home/{re.escape(user)}\b", "/home/[REDACTED_USER]", out)
+    return out
+
+
+def _run_safe(cmd: List[str], timeout: int = 8) -> str:
+    if not shutil.which(cmd[0]):
+        return f"({cmd[0]} not installed)"
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, check=False)
+        out = (proc.stdout or "").strip()
+        err = (proc.stderr or "").strip()
+        return out or err or "(no output)"
+    except Exception as exc:
+        return f"(error running {cmd[0]}: {exc})"
+
+
+def collect_diagnostics(redact_network: bool = True, redact_username: bool = True) -> Dict[str, Any]:
+    """Collect real diagnostic data and apply privacy redaction."""
+    osr: Dict[str, str] = {}
+    for p in ("/etc/os-release", "/usr/lib/os-release"):
+        fp = Path(p)
+        if fp.exists():
+            for line in fp.read_text(encoding="utf-8", errors="replace").splitlines():
+                if "=" in line and not line.startswith("#"):
+                    k, v = line.split("=", 1)
+                    osr[k.strip()] = v.strip().strip('"')
+            break
+
+    cpu_model = platform.processor() or "Unknown"
+    try:
+        for line in Path("/proc/cpuinfo").read_text(encoding="utf-8", errors="replace").splitlines():
+            if line.startswith("model name") and ":" in line:
+                cpu_model = line.split(":", 1)[1].strip()
+                break
+    except OSError:
+        pass
+
+    dpkg_audit = _run_safe(["dpkg", "--audit"])
+    apt_check = _run_safe(["apt-get", "-s", "check"])
+    failed_units = _run_safe(["systemctl", "--failed", "--no-pager", "--plain"])
+    journal_err = _run_safe(["journalctl", "-p", "3", "-n", "40", "--no-pager"])
+    dmesg_err = _run_safe(["dmesg", "--level=err,warn"])
+    if len(dmesg_err.splitlines()) > 40:
+        dmesg_err = "\n".join(dmesg_err.splitlines()[-40:])
+
+    pkg_health = "Healthy (no broken packages detected)"
+    if dpkg_audit and dpkg_audit != "(no output)" and not dpkg_audit.startswith("("):
+        pkg_health = f"Attention needed:\n{dpkg_audit}"
+    elif "E:" in apt_check:
+        pkg_health = f"APT dependency issue detected:\n{apt_check}"
+
+    raw_data = {
+        "generated_at_utc": datetime.now(timezone.utc).isoformat(),
+        "privacy_redaction": {
+            "secrets_and_keys_redacted": True,
+            "network_ips_macs_redacted": redact_network,
+            "username_redacted": redact_username,
+        },
+        "os_identity": {
+            "pretty_name": osr.get("PRETTY_NAME", "GanOS 27.0.0 Obsidian (Beta 2)"),
+            "version": osr.get("VERSION_ID", "27.0.0"),
+            "stage": osr.get("GANOS_RELEASE_STAGE", "Beta 2"),
+            "edition": osr.get("VARIANT", "User x64"),
+            "base": osr.get("GANOS_BASE", "Debian 14 Forky"),
+            "kernel": platform.release(),
+            "architecture": platform.machine(),
+            "desktop": os.environ.get("XDG_CURRENT_DESKTOP", "Unknown"),
+            "session_type": os.environ.get("XDG_SESSION_TYPE", "Unknown"),
+        },
+        "hardware": {
+            "cpu_model": cpu_model,
+            "cpu_cores": os.cpu_count() or 1,
+            "memory": _run_safe(["free", "-h"]),
+            "storage_lsblk": _run_safe(["lsblk", "-o", "NAME,SIZE,FSTYPE,TYPE,MOUNTPOINT"]),
+            "disk_usage": _run_safe(["df", "-h", "-x", "tmpfs", "-x", "devtmpfs"]),
+            "pci_gpu": "\n".join(
+                ln for ln in _run_safe(["lspci"]).splitlines() if any(k in ln.lower() for k in ("vga", "3d", "display", "audio", "network"))
+            ) or "(lspci unavailable)",
+        },
+        "package_health": {
+            "summary": pkg_health,
+            "dpkg_audit": dpkg_audit,
+            "apt_check": apt_check,
+        },
+        "system_errors": {
+            "failed_systemd_units": failed_units,
+            "journal_errors_last_40": journal_err,
+            "kernel_warnings_errors": dmesg_err,
+        },
+    }
+
+    # Redact every string recursively
+    def _walk(obj: Any) -> Any:
+        if isinstance(obj, str):
+            return redact_text(obj, redact_network=redact_network, redact_username=redact_username)
+        if isinstance(obj, dict):
+            return {k: _walk(v) for k, v in obj.items()}
+        if isinstance(obj, list):
+            return [_walk(v) for v in obj]
+        return obj
+
+    return _walk(raw_data)
+
+
+def format_report_text(data: Dict[str, Any]) -> str:
+    """Format diagnostic dictionary into a clean, human-readable report."""
+    osi = data["os_identity"]
+    hw = data["hardware"]
+    ph = data["package_health"]
+    se = data["system_errors"]
+    priv = data["privacy_redaction"]
+
+    return "\n".join(
+        [
+            "=" * 74,
+            "  GanOS 27.0.0 Obsidian — System Inspector Diagnostic Report",
+            f"  Generated (UTC): {data['generated_at_utc']}",
+            f"  Privacy Shield:  Secrets/Keys=REDACTED | IPs/MACs={'REDACTED' if priv['network_ips_macs_redacted'] else 'Visible'} | User={'REDACTED' if priv['username_redacted'] else 'Visible'}",
+            "=" * 74,
+            "",
+            "[1] OPERATING SYSTEM IDENTITY",
+            f"  OS:           {osi['pretty_name']}",
+            f"  Edition:      {osi['edition']}  (Stage: {osi['stage']})",
+            f"  Base:         {osi['base']}",
+            f"  Kernel:       {osi['kernel']} ({osi['architecture']})",
+            f"  Desktop:      {osi['desktop']} ({osi['session_type']})",
+            "",
+            "[2] CPU, MEMORY & HARDWARE",
+            f"  CPU:          {hw['cpu_model']} ({hw['cpu_cores']} logical cores)",
+            "  Memory:",
+            hw["memory"],
+            "",
+            "  PCI Display / Audio / Network:",
+            hw["pci_gpu"],
+            "",
+            "[3] STORAGE & FILESYSTEMS",
+            hw["storage_lsblk"],
+            "",
+            hw["disk_usage"],
+            "",
+            "[4] PACKAGE & DEPENDENCY HEALTH",
+            ph["summary"],
+            "",
+            "[5] FAILED SYSTEMD UNITS",
+            se["failed_systemd_units"],
+            "",
+            "[6] RECENT SYSTEM ERRORS (journalctl -p 3)",
+            se["journal_errors_last_40"],
+            "",
+            "[7] KERNEL WARNINGS & ERRORS (dmesg)",
+            se["kernel_warnings_errors"],
+            "",
+            "NOTE: Review this report carefully before sharing publicly.",
+            "GanOS and Debian GNU/Linux comes with ABSOLUTELY NO WARRANTY, to the extent permitted by applicable law",
+        ]
+    ) + "\n"
+
+
+def run_gui() -> int:
+    from PyQt6.QtCore import QThread, pyqtSignal
+    from PyQt6.QtWidgets import (
+        QApplication,
+        QCheckBox,
+        QFileDialog,
+        QHBoxLayout,
+        QLabel,
+        QMainWindow,
+        QMessageBox,
+        QPlainTextEdit,
+        QPushButton,
+        QVBoxLayout,
+        QWidget,
+    )
+    from ganos.theme import apply_ganos_theme, make_card, make_header
+
+    class CollectWorker(QThread):
+        done = pyqtSignal(dict, str)
+
+        def __init__(self, r_net: bool, r_user: bool) -> None:
+            super().__init__()
+            self.r_net = r_net
+            self.r_user = r_user
+
+        def run(self) -> None:
+            d = collect_diagnostics(redact_network=self.r_net, redact_username=self.r_user)
+            self.done.emit(d, format_report_text(d))
+
+    class InspectorWindow(QMainWindow):
+        def __init__(self) -> None:
+            super().__init__()
+            self.report_data: Dict[str, Any] = {}
+            self.report_text: str = ""
+            self.worker: CollectWorker | None = None
+
+            self.setWindowTitle("GanOS System Inspector — 27.0.0 Obsidian")
+            self.resize(980, 680)
+            self.setMinimumSize(780, 540)
+
+            root = QWidget()
+            root.setObjectName("GanOSRoot")
+            self.setCentralWidget(root)
+            main_v = QVBoxLayout(root)
+            main_v.setContentsMargins(0, 0, 0, 0)
+            main_v.setSpacing(0)
+
+            main_v.addWidget(
+                make_header(
+                    "GanOS System Inspector",
+                    "Generate privacy-redacted diagnostic reports for troubleshooting GanOS hardware, logs, and packages",
+                    "ganos-inspector",
+                    "Privacy Shield Active",
+                )
+            )
+
+            body = QWidget()
+            body_v = QVBoxLayout(body)
+            body_v.setContentsMargins(16, 14, 16, 14)
+            body_v.setSpacing(12)
+            main_v.addWidget(body, 1)
+
+            ctrl_card, ctrl_v = make_card("Diagnostic Collection & Privacy Controls")
+            opt_row = QHBoxLayout()
+            self.cb_net = QCheckBox("Redact IP & MAC addresses (Recommended)")
+            self.cb_net.setChecked(True)
+            self.cb_user = QCheckBox("Redact local username in paths")
+            self.cb_user.setChecked(True)
+            opt_row.addWidget(self.cb_net)
+            opt_row.addWidget(self.cb_user)
+            opt_row.addStretch(1)
+
+            self.btn_collect = QPushButton("Generate Diagnostic Report")
+            self.btn_collect.setObjectName("PrimaryButton")
+            self.btn_collect.clicked.connect(self.start_collect)
+            opt_row.addWidget(self.btn_collect)
+            ctrl_v.addLayout(opt_row)
+
+            priv_lbl = QLabel(
+                "Privacy Guarantee: Passwords, API/OAuth tokens, Bearer headers, and private keys are ALWAYS redacted automatically. "
+                "Review the report below before exporting or sharing."
+            )
+            priv_lbl.setObjectName("GanOSMuted")
+            priv_lbl.setWordWrap(True)
+            ctrl_v.addWidget(priv_lbl)
+            body_v.addWidget(ctrl_card)
+
+            rev_card, rev_v = make_card("Diagnostic Report Preview (Review Before Export)")
+            self.editor = QPlainTextEdit()
+            self.editor.setReadOnly(True)
+            self.editor.setStyleSheet("font-family: 'JetBrains Mono', 'Fira Code', monospace; font-size: 12px;")
+            rev_v.addWidget(self.editor, 1)
+
+            exp_row = QHBoxLayout()
+            self.status_lbl = QLabel("Collecting initial system diagnostics...")
+            self.btn_export_txt = QPushButton("Export Report (.txt)")
+            self.btn_export_txt.setEnabled(False)
+            self.btn_export_txt.clicked.connect(lambda: self.export_report("txt"))
+            self.btn_export_json = QPushButton("Export Report (.json)")
+            self.btn_export_json.setEnabled(False)
+            self.btn_export_json.clicked.connect(lambda: self.export_report("json"))
+            exp_row.addWidget(self.status_lbl, 1)
+            exp_row.addWidget(self.btn_export_txt)
+            exp_row.addWidget(self.btn_export_json)
+            rev_v.addLayout(exp_row)
+            body_v.addWidget(rev_card, 1)
+
+            self.start_collect()
+
+        def start_collect(self) -> None:
+            self.btn_collect.setEnabled(False)
+            self.btn_export_txt.setEnabled(False)
+            self.btn_export_json.setEnabled(False)
+            self.status_lbl.setText("Collecting hardware, package health, and system logs...")
+            self.worker = CollectWorker(self.cb_net.isChecked(), self.cb_user.isChecked())
+            self.worker.done.connect(self.on_collected)
+            self.worker.start()
+
+        def on_collected(self, data: Dict[str, Any], text: str) -> None:
+            self.report_data = data
+            self.report_text = text
+            self.editor.setPlainText(text)
+            self.btn_collect.setEnabled(True)
+            self.btn_export_txt.setEnabled(True)
+            self.btn_export_json.setEnabled(True)
+            self.status_lbl.setText("Diagnostic report ready — secrets redacted automatically.")
+
+        def export_report(self, fmt: str) -> None:
+            ts = datetime.now().strftime("%Y%m%d-%H%M%S")
+            default_name = str(Path.home() / f"ganos-diagnostic-report-{ts}.{fmt}")
+            filt = "Text Report (*.txt)" if fmt == "txt" else "JSON Report (*.json)"
+            path_str, _ = QFileDialog.getSaveFileName(self, "Export GanOS Diagnostic Report", default_name, filt)
+            if not path_str:
+                return
+            try:
+                if fmt == "json":
+                    Path(path_str).write_text(json.dumps(self.report_data, indent=2) + "\n", encoding="utf-8")
+                else:
+                    Path(path_str).write_text(self.report_text, encoding="utf-8")
+                QMessageBox.information(self, "Report Exported", f"Saved privacy-redacted report to:\n{path_str}")
+            except OSError as exc:
+                QMessageBox.critical(self, "Export Failed", str(exc))
+
+    app = QApplication(sys.argv)
+    apply_ganos_theme(app, "ganos-inspector")
+    win = InspectorWindow()
+    win.show()
+    return app.exec()
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="GanOS 27.0.0 Obsidian — System Inspector")
+    ap.add_argument("--export", metavar="FILE", help="Export redacted text report to FILE")
+    ap.add_argument("--json", action="store_true", help="Print redacted JSON diagnostics to stdout")
+    args = ap.parse_args()
+    if args.export or args.json:
+        data = collect_diagnostics()
+        if args.json:
+            print(json.dumps(data, indent=2))
+        if args.export:
+            Path(args.export).write_text(format_report_text(data), encoding="utf-8")
+            print(f"Exported redacted GanOS diagnostic report to {args.export}")
+        return 0
+    return run_gui()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

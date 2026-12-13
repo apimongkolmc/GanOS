@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=GanOS System Inspector
+GenericName=System Diagnostics & Log Reporter
+Comment=Collect hardware, log, and package diagnostics with automatic privacy redaction
+Exec=/usr/bin/ganos-system-inspector
+Icon=ganos-inspector
+Terminal=false
+Categories=System;Monitor;Utility;Qt;
+Keywords=inspector;diagnostics;logs;troubleshooting;hardware;ganos;
+StartupNotify=true

@@ -14,7 +14,7 @@ UEFI_SB="auto"
 
 case "${GANOS_EDITION}" in
     user|user-x64)
-        ISO_APP="GanOS 27.0.0 Obsidian User x64 (Beta)"
+        ISO_APP="GanOS 27.0.0 Obsidian User x64 (Beta 2)"
         ISO_VOL="GANOS_27_USER_X64"
         IMG_NAME="ganos-27-obsidian-user-x64"
         BOOTAPPEND="boot=live components quiet splash locales=en_US.UTF-8 keyboard-layouts=us username=liveuser hostname=ganos-live user-fullname=GanOS-Live"
@@ -23,13 +23,13 @@ case "${GANOS_EDITION}" in
         DEB_ARCH="arm64"
         LINUX_FLAVOUR="arm64"
         BOOTLOADERS="grub-efi"
-        ISO_APP="GanOS 27.0.0 Obsidian User ARM64 (Beta)"
+        ISO_APP="GanOS 27.0.0 Obsidian User ARM64 (Beta 2)"
         ISO_VOL="GANOS_27_USER_ARM64"
         IMG_NAME="ganos-27-obsidian-user-arm64"
         BOOTAPPEND="boot=live components quiet splash locales=en_US.UTF-8 keyboard-layouts=us username=liveuser hostname=ganos-live user-fullname=GanOS-Live"
         ;;
     server|server-x64)
-        ISO_APP="GanOS 27.0.0 Obsidian Server x64 (Beta)"
+        ISO_APP="GanOS 27.0.0 Obsidian Server x64 (Beta 2)"
         ISO_VOL="GANOS_27_SERVER_X64"
         IMG_NAME="ganos-27-obsidian-server-x64"
         BOOTAPPEND="boot=live components ganos.boot=cli systemd.show_status=true loglevel=4 locales=en_US.UTF-8 keyboard-layouts=us username=ganos hostname=ganos-server user-fullname=GanOS-Server"
@@ -38,13 +38,13 @@ case "${GANOS_EDITION}" in
         DEB_ARCH="arm64"
         LINUX_FLAVOUR="arm64"
         BOOTLOADERS="grub-efi"
-        ISO_APP="GanOS 27.0.0 Obsidian Server ARM64 (Beta)"
+        ISO_APP="GanOS 27.0.0 Obsidian Server ARM64 (Beta 2)"
         ISO_VOL="GANOS_27_SERVER_ARM64"
         IMG_NAME="ganos-27-obsidian-server-arm64"
         BOOTAPPEND="boot=live components ganos.boot=cli systemd.show_status=true loglevel=4 locales=en_US.UTF-8 keyboard-layouts=us username=ganos hostname=ganos-server user-fullname=GanOS-Server"
         ;;
     starter)
-        ISO_APP="GanOS 27.0.0 Obsidian Starter Edition (Beta)"
+        ISO_APP="GanOS 27.0.0 Obsidian Starter Edition (Beta 2)"
         ISO_VOL="GANOS_27_STARTER"
         IMG_NAME="ganos-27-obsidian-starter"
         BOOTAPPEND="boot=live components quiet splash locales=en_US.UTF-8 keyboard-layouts=us username=liveuser hostname=ganos-starter user-fullname=GanOS-Starter"
@@ -60,7 +60,7 @@ case "${GANOS_EDITION}" in
             LINUX_FLAVOUR="amd64"
             BOOTLOADERS="grub-pc grub-efi"
         fi
-        ISO_APP="GanOS 27.0.0 Obsidian Legacy Edition (Debian 12 — Beta)"
+        ISO_APP="GanOS 27.0.0 Obsidian Legacy Edition (Debian 12 — Beta 2)"
         ISO_VOL="GANOS_27_LEGACY"
         IMG_NAME="ganos-27-obsidian-legacy"
         BOOTAPPEND="boot=live components quiet splash locales=en_US.UTF-8 keyboard-layouts=us username=liveuser hostname=ganos-legacy user-fullname=GanOS-Legacy"

@@ -20,7 +20,7 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "${REPO_ROOT}"
 
-GANOS_VERSION="${GANOS_VERSION:-27.0.0-beta1}"
+GANOS_VERSION="${GANOS_VERSION:-27.0.0-beta2}"
 GANOS_EDITION="${GANOS_EDITION:-user-x64}"
 GANOS_LEGACY_ARCH="${GANOS_LEGACY_ARCH:-i386}"
 OUT_DIR="${OUT_DIR:-${REPO_ROOT}/dist}"

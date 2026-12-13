@@ -1,0 +1,561 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""GanOS 27.0.0 Obsidian — GanOS Migration Tool (GUI + CLI).
+
+Safely migrates personal user files and portable user settings from another
+Linux installation (or mounted backup/home directory) into the current GanOS
+user account.
+
+Safety Guarantees:
+- STRICTLY READ-ONLY on source installations and files.
+- NEVER formats, modifies, or deletes source OS partitions or source files.
+- Preserves file permissions (including 0600/0700 on ~/.ssh).
+- Provides full pre-migration preview, live progress, safe cancellation, and
+  post-migration summary.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import stat
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional, Tuple
+
+sys.path.insert(0, "/usr/lib")
+_parents = Path(__file__).resolve().parents
+if len(_parents) > 4:
+    sys.path.insert(0, str(_parents[4] / "config/includes.chroot/usr/lib"))
+
+MIGRATABLE_CATEGORIES: List[Tuple[str, str, List[str], str]] = [
+    ("Documents", "Personal documents & office files", ["Documents"], "Full support (files & folder tree preserved)"),
+    ("Pictures", "Photos, screenshots & image libraries", ["Pictures"], "Full support"),
+    ("Music", "Audio files & music libraries", ["Music"], "Full support"),
+    ("Videos", "Video files & recordings", ["Videos"], "Full support"),
+    ("Downloads", "Downloaded files", ["Downloads"], "Full support"),
+    ("Desktop", "Files on your previous Desktop", ["Desktop"], "Full support"),
+    ("Firefox Profile", "Mozilla Firefox bookmarks, history & extensions", [".mozilla/firefox"], "Portable across Linux distros (close Firefox before migrating)"),
+    ("SSH Keys & Config", "SSH client config & keys (permissions preserved)", [".ssh"], "Permissions strictly preserved (0700 / 0600)"),
+    ("Git & Shell Config", "Git identity & custom shell aliases", [".gitconfig", ".bash_aliases"], "Portable user config files only"),
+    ("User Fonts", "Custom user-installed fonts", [".local/share/fonts", ".fonts"], "Portable across Linux distros"),
+]
+
+NON_MIGRATABLE_NOTE = (
+    "NOT migrated automatically (for system stability & security):\n"
+    "• System packages & repositories (APT / DNF / Pacman databases)\n"
+    "• Root system configs (/etc, /usr, systemd units, kernel drivers)\n"
+    "• Incompatible desktop shell layouts (e.g., GNOME/Cinnamon/Hyprland configs into KDE Plasma 6.7)"
+)
+
+
+def _read_os_name(root: Path) -> str:
+    for rel in ("etc/os-release", "usr/lib/os-release"):
+        p = root / rel
+        if p.is_file():
+            try:
+                for line in p.read_text(encoding="utf-8", errors="replace").splitlines():
+                    if line.startswith("PRETTY_NAME="):
+                        return line.split("=", 1)[1].strip().strip('"')
+            except OSError:
+                pass
+    return "Linux Installation"
+
+
+def detect_linux_sources() -> List[Dict[str, str]]:
+    """Detect mounted other Linux installations (strictly read-only)."""
+    sources: List[Dict[str, str]] = []
+    seen: set[str] = set()
+
+    # Check common mount points (/mnt, /media, /run/media)
+    search_roots = [Path("/mnt"), Path("/media"), Path("/run/media")]
+    candidates: List[Path] = []
+    for base in search_roots:
+        if not base.exists():
+            continue
+        try:
+            for child in base.iterdir():
+                if child.is_dir():
+                    candidates.append(child)
+                    for sub in child.iterdir():
+                        if sub.is_dir():
+                            candidates.append(sub)
+        except OSError:
+            continue
+
+    for mp in candidates:
+        home_dir = mp / "home"
+        if (mp / "etc" / "os-release").is_file() and home_dir.is_dir():
+            os_name = _read_os_name(mp)
+            try:
+                for udir in sorted(home_dir.iterdir()):
+                    if udir.is_dir() and udir.name != "lost+found":
+                        key = str(udir.resolve())
+                        if key not in seen:
+                            seen.add(key)
+                            sources.append(
+                                {
+                                    "label": f"{os_name} — User '{udir.name}' ({udir})",
+                                    "os_name": os_name,
+                                    "home_path": str(udir),
+                                }
+                            )
+            except OSError:
+                continue
+    return sources
+
+
+def scan_preview(src_home: Path, selected_categories: List[str]) -> Dict[str, Any]:
+    """Compute a read-only preview of files and total size to be migrated."""
+    items: List[Dict[str, Any]] = []
+    total_files = 0
+    total_bytes = 0
+
+    for cat_name, desc, rels, compat in MIGRATABLE_CATEGORIES:
+        if cat_name not in selected_categories:
+            continue
+        cat_files = 0
+        cat_bytes = 0
+        found_paths: List[str] = []
+        for rel in rels:
+            p = src_home / rel
+            if not p.exists():
+                continue
+            found_paths.append(rel)
+            if p.is_file():
+                cat_files += 1
+                try:
+                    cat_bytes += p.stat().st_size
+                except OSError:
+                    pass
+            elif p.is_dir():
+                for root, _, fns in os.walk(p):
+                    for fn in fns:
+                        fp = Path(root) / fn
+                        cat_files += 1
+                        try:
+                            cat_bytes += fp.lstat().st_size
+                        except OSError:
+                            pass
+        total_files += cat_files
+        total_bytes += cat_bytes
+        items.append(
+            {
+                "category": cat_name,
+                "found_paths": found_paths,
+                "files": cat_files,
+                "bytes": cat_bytes,
+                "compat": compat,
+            }
+        )
+
+    return {
+        "source_home": str(src_home),
+        "total_files": total_files,
+        "total_bytes": total_bytes,
+        "categories": items,
+    }
+
+
+def perform_migration(
+    src_home: Path,
+    dest_home: Path,
+    selected_categories: List[str],
+    conflict_mode: str = "skip",
+    progress_cb: Optional[Callable[[int, str], None]] = None,
+    cancel_check: Optional[Callable[[], bool]] = None,
+) -> Dict[str, Any]:
+    """Copy selected user data safely (strictly read-only on source, preserves permissions)."""
+    preview = scan_preview(src_home, selected_categories)
+    total = max(preview["total_files"], 1)
+    copied = 0
+    skipped = 0
+    errors: List[str] = []
+    cancelled = False
+    processed = 0
+
+    for cat_name, _, rels, _ in MIGRATABLE_CATEGORIES:
+        if cat_name not in selected_categories:
+            continue
+        for rel in rels:
+            src_root = src_home / rel
+            if not src_root.exists():
+                continue
+            dst_root = dest_home / rel
+
+            if src_root.is_file():
+                pairs = [(src_root, dst_root)]
+            else:
+                pairs = []
+                for root, dirs, files in os.walk(src_root):
+                    rel_sub = Path(root).relative_to(src_root)
+                    target_dir = dst_root / rel_sub
+                    target_dir.mkdir(parents=True, exist_ok=True)
+                    try:
+                        st = os.stat(root)
+                        os.chmod(target_dir, stat.S_IMODE(st.st_mode))
+                    except OSError:
+                        pass
+                    for fn in files:
+                        pairs.append((Path(root) / fn, target_dir / fn))
+
+            for s_file, d_file in pairs:
+                if cancel_check and cancel_check():
+                    cancelled = True
+                    break
+                processed += 1
+                try:
+                    d_file.parent.mkdir(parents=True, exist_ok=True)
+                    if d_file.exists():
+                        if conflict_mode == "skip":
+                            skipped += 1
+                            if progress_cb:
+                                progress_cb(int(processed * 100 / total), f"Skipped existing: {d_file.name}")
+                            continue
+                        elif conflict_mode == "rename":
+                            d_file = d_file.with_name(d_file.stem + ".migrated" + d_file.suffix)
+                    tmp_dest = d_file.parent / f".{d_file.name}.ganmig.tmp"
+                    shutil.copy2(s_file, tmp_dest)
+                    os.replace(tmp_dest, d_file)
+                    copied += 1
+                    if progress_cb:
+                        progress_cb(int(processed * 100 / total), f"Migrated: {s_file.relative_to(src_home)}")
+                except Exception as exc:
+                    errors.append(f"{s_file}: {exc}")
+            if cancelled:
+                break
+        if cancelled:
+            break
+
+    # Enforce strict permissions on ~/.ssh if migrated
+    ssh_dir = dest_home / ".ssh"
+    if "SSH Keys & Config" in selected_categories and ssh_dir.is_dir():
+        try:
+            os.chmod(ssh_dir, 0o700)
+            for item in ssh_dir.iterdir():
+                if item.is_file() and not item.name.endswith(".pub") and item.name != "known_hosts":
+                    os.chmod(item, 0o600)
+        except OSError:
+            pass
+
+    return {
+        "source_home": str(src_home),
+        "dest_home": str(dest_home),
+        "copied": copied,
+        "skipped": skipped,
+        "cancelled": cancelled,
+        "errors": errors,
+    }
+
+
+def _fmt_bytes(n: int) -> str:
+    val = float(n)
+    for unit in ("B", "KiB", "MiB", "GiB"):
+        if val < 1024.0 or unit == "GiB":
+            return f"{val:.1f} {unit}"
+        val /= 1024.0
+    return f"{n} B"
+
+
+def run_gui() -> int:
+    from PyQt6.QtCore import Qt, QThread, pyqtSignal
+    from PyQt6.QtWidgets import (
+        QApplication,
+        QCheckBox,
+        QComboBox,
+        QFileDialog,
+        QHBoxLayout,
+        QLabel,
+        QLineEdit,
+        QMainWindow,
+        QMessageBox,
+        QPlainTextEdit,
+        QProgressBar,
+        QPushButton,
+        QScrollArea,
+        QVBoxLayout,
+        QWidget,
+    )
+    from ganos.theme import apply_ganos_theme, get_ganos_identity, make_card, make_header
+
+    class MigrationWorker(QThread):
+        progress = pyqtSignal(int, str)
+        done = pyqtSignal(dict)
+
+        def __init__(self, src: Path, dst: Path, cats: List[str], conflict: str) -> None:
+            super().__init__()
+            self.src = src
+            self.dst = dst
+            self.cats = cats
+            self.conflict = conflict
+            self._cancel = False
+
+        def cancel(self) -> None:
+            self._cancel = True
+
+        def run(self) -> None:
+            res = perform_migration(
+                self.src,
+                self.dst,
+                self.cats,
+                conflict_mode=self.conflict,
+                progress_cb=lambda pct, msg: self.progress.emit(pct, msg),
+                cancel_check=lambda: self._cancel,
+            )
+            self.done.emit(res)
+
+    class MigrationWindow(QMainWindow):
+        def __init__(self) -> None:
+            super().__init__()
+            ident = get_ganos_identity()
+            self.worker: Optional[MigrationWorker] = None
+
+            self.setWindowTitle("GanOS Migration Tool — 27.0.0 Obsidian")
+            self.resize(980, 700)
+            self.setMinimumSize(800, 560)
+
+            root = QWidget()
+            root.setObjectName("GanOSRoot")
+            self.setCentralWidget(root)
+            main_v = QVBoxLayout(root)
+            main_v.setContentsMargins(0, 0, 0, 0)
+            main_v.setSpacing(0)
+
+            main_v.addWidget(
+                make_header(
+                    "GanOS Migration Tool",
+                    "Safely copy personal files & portable settings from another Linux installation into GanOS (Source is strictly read-only)",
+                    "ganos-migration",
+                    f"Target: {Path.home()}",
+                )
+            )
+
+            scroll = QScrollArea()
+            scroll.setWidgetResizable(True)
+            content = QWidget()
+            body_v = QVBoxLayout(content)
+            body_v.setContentsMargins(16, 14, 16, 14)
+            body_v.setSpacing(12)
+            scroll.setWidget(content)
+            main_v.addWidget(scroll, 1)
+
+            # Step 1: Source Selection
+            src_card, src_v = make_card("1. Select Source Linux Installation or Home Directory")
+            src_row = QHBoxLayout()
+            self.detected_combo = QComboBox()
+            btn_rescan = QPushButton("Detect Linux Installs")
+            btn_rescan.clicked.connect(self.refresh_detected)
+            btn_browse = QPushButton("Browse Source Home...")
+            btn_browse.clicked.connect(self.browse_source)
+            src_row.addWidget(self.detected_combo, 1)
+            src_row.addWidget(btn_rescan)
+            src_row.addWidget(btn_browse)
+            src_v.addLayout(src_row)
+
+            self.src_path_edit = QLineEdit()
+            self.src_path_edit.setPlaceholderText("Path to source Linux home directory (e.g. /mnt/ubuntu/home/alex)...")
+            src_v.addWidget(self.src_path_edit)
+            body_v.addWidget(src_card)
+
+            # Step 2: Data Categories & Transparency Note
+            cat_card, cat_v = make_card("2. Select Personal Files & Portable Settings to Migrate")
+            self.cat_checks: Dict[str, QCheckBox] = {}
+            for name, desc, _, compat in MIGRATABLE_CATEGORIES:
+                cb = QCheckBox(f"{name} — {desc}  [{compat}]")
+                cb.setChecked(name in ("Documents", "Pictures", "Downloads", "Git & Shell Config"))
+                self.cat_checks[name] = cb
+                cat_v.addWidget(cb)
+
+            conflict_row = QHBoxLayout()
+            conflict_row.addWidget(QLabel("If a destination file already exists:"))
+            self.conflict_combo = QComboBox()
+            self.conflict_combo.addItem("Skip existing files (Safest — never overwrite)", "skip")
+            self.conflict_combo.addItem("Keep both (save migrated copy as *.migrated)", "rename")
+            conflict_row.addWidget(self.conflict_combo, 1)
+            cat_v.addLayout(conflict_row)
+
+            note_lbl = QLabel(NON_MIGRATABLE_NOTE)
+            note_lbl.setObjectName("GanOSMuted")
+            note_lbl.setWordWrap(True)
+            cat_v.addWidget(note_lbl)
+            body_v.addWidget(cat_card)
+
+            # Step 3: Preview, Progress & Summary
+            run_card, run_v = make_card("3. Preview, Progress & Migration Summary")
+            self.preview_box = QPlainTextEdit()
+            self.preview_box.setReadOnly(True)
+            self.preview_box.setMinimumHeight(140)
+            self.preview_box.setPlainText("Click 'Generate Migration Preview' to inspect files before copying.")
+            run_v.addWidget(self.preview_box)
+
+            self.progress_bar = QProgressBar()
+            self.progress_bar.setValue(0)
+            self.progress_bar.setFormat("%p% — Ready")
+            run_v.addWidget(self.progress_bar)
+
+            act_row = QHBoxLayout()
+            self.btn_preview = QPushButton("Generate Migration Preview")
+            self.btn_preview.clicked.connect(self.do_preview)
+            self.btn_cancel = QPushButton("Cancel")
+            self.btn_cancel.setEnabled(False)
+            self.btn_cancel.clicked.connect(self.do_cancel)
+            self.btn_start = QPushButton("Start Safe Migration")
+            self.btn_start.setObjectName("PrimaryButton")
+            self.btn_start.clicked.connect(self.do_migrate)
+            act_row.addWidget(self.btn_preview)
+            act_row.addStretch(1)
+            act_row.addWidget(self.btn_cancel)
+            act_row.addWidget(self.btn_start)
+            run_v.addLayout(act_row)
+            body_v.addWidget(run_card)
+
+            self.detected_combo.currentIndexChanged.connect(self.on_detected_changed)
+            self.refresh_detected()
+
+        def refresh_detected(self) -> None:
+            self.detected_combo.clear()
+            sources = detect_linux_sources()
+            if not sources:
+                self.detected_combo.addItem("No mounted external Linux installations detected — click 'Browse Source Home...'", "")
+            else:
+                for s in sources:
+                    self.detected_combo.addItem(s["label"], s["home_path"])
+
+        def on_detected_changed(self, idx: int) -> None:
+            p = self.detected_combo.itemData(idx)
+            if p:
+                self.src_path_edit.setText(p)
+
+        def browse_source(self) -> None:
+            d = QFileDialog.getExistingDirectory(self, "Select Source Linux Home Directory", "/mnt")
+            if d:
+                self.src_path_edit.setText(d)
+
+        def _selected_cats(self) -> List[str]:
+            return [name for name, cb in self.cat_checks.items() if cb.isChecked()]
+
+        def _validate_source(self) -> Optional[Path]:
+            raw = self.src_path_edit.text().strip()
+            if not raw:
+                QMessageBox.warning(self, "No Source Selected", "Please select a source Linux home directory first.")
+                return None
+            p = Path(raw)
+            if not p.is_dir():
+                QMessageBox.warning(self, "Invalid Source Directory", f"Directory not found: {p}")
+                return None
+            if p.resolve() == Path.home().resolve():
+                QMessageBox.warning(self, "Same Directory", "Source directory cannot be your current GanOS home directory.")
+                return None
+            return p
+
+        def do_preview(self) -> None:
+            src = self._validate_source()
+            if not src:
+                return
+            cats = self._selected_cats()
+            if not cats:
+                QMessageBox.information(self, "Nothing Selected", "Select at least one data category to preview.")
+                return
+            prev = scan_preview(src, cats)
+            lines = [
+                f"Migration Preview (READ-ONLY — no files modified yet)",
+                f"Source:      {prev['source_home']}",
+                f"Destination: {Path.home()}",
+                f"Total Files: {prev['total_files']}   |   Total Size: {_fmt_bytes(prev['total_bytes'])}",
+                "-" * 68,
+            ]
+            for c in prev["categories"]:
+                status = f"{c['files']} files ({_fmt_bytes(c['bytes'])})" if c["found_paths"] else "Not present in source"
+                lines.append(f"• {c['category']:<20} : {status}")
+            self.preview_box.setPlainText("\n".join(lines))
+
+        def do_migrate(self) -> None:
+            src = self._validate_source()
+            if not src:
+                return
+            cats = self._selected_cats()
+            if not cats:
+                QMessageBox.information(self, "Nothing Selected", "Select at least one data category.")
+                return
+            self.do_preview()
+            ans = QMessageBox.question(
+                self,
+                "Confirm Safe Migration",
+                f"Copy selected files from:\n  {src}\ninto:\n  {Path.home()}\n\n"
+                "Source files will NOT be modified or deleted.",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            )
+            if ans != QMessageBox.StandardButton.Yes:
+                return
+
+            self.btn_start.setEnabled(False)
+            self.btn_preview.setEnabled(False)
+            self.btn_cancel.setEnabled(True)
+            self.progress_bar.setValue(0)
+            self.worker = MigrationWorker(src, Path.home(), cats, self.conflict_combo.currentData())
+            self.worker.progress.connect(self.on_progress)
+            self.worker.done.connect(self.on_done)
+            self.worker.start()
+
+        def do_cancel(self) -> None:
+            if self.worker:
+                self.worker.cancel()
+
+        def on_progress(self, pct: int, msg: str) -> None:
+            self.progress_bar.setValue(pct)
+            self.progress_bar.setFormat(f"%p% — {msg}")
+
+        def on_done(self, res: Dict[str, Any]) -> None:
+            self.btn_start.setEnabled(True)
+            self.btn_preview.setEnabled(True)
+            self.btn_cancel.setEnabled(False)
+            self.progress_bar.setValue(100 if not res["cancelled"] else self.progress_bar.value())
+            state = "Cancelled safely" if res["cancelled"] else "Completed"
+            self.progress_bar.setFormat(f"%p% — {state}")
+            summary = [
+                f"Migration Summary — {state}",
+                f"Source (untouched): {res['source_home']}",
+                f"Destination:        {res['dest_home']}",
+                f"Files Copied:       {res['copied']}",
+                f"Files Skipped:      {res['skipped']}",
+                f"Errors:             {len(res['errors'])}",
+            ]
+            if res["errors"]:
+                summary.append("\nError Details:")
+                summary.extend(f"  * {e}" for e in res["errors"][:20])
+            self.preview_box.setPlainText("\n".join(summary))
+
+    app = QApplication(sys.argv)
+    apply_ganos_theme(app, "ganos-migration")
+    win = MigrationWindow()
+    win.show()
+    return app.exec()
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="GanOS 27.0.0 Obsidian — Safe Linux Migration Tool")
+    ap.add_argument("--detect", action="store_true", help="Detect mounted Linux installations (JSON)")
+    ap.add_argument("--preview", metavar="SRC_HOME", help="Preview migration from a source home directory (JSON)")
+    ap.add_argument("--migrate", nargs=2, metavar=("SRC_HOME", "DEST_HOME"), help="Run safe CLI migration")
+    ap.add_argument("--categories", default="Documents,Pictures,Downloads,Git & Shell Config", help="Comma-separated categories")
+    args = ap.parse_args()
+
+    cats = [c.strip() for c in args.categories.split(",") if c.strip()]
+    if args.detect:
+        print(json.dumps(detect_linux_sources(), indent=2))
+        return 0
+    if args.preview:
+        print(json.dumps(scan_preview(Path(args.preview), cats), indent=2))
+        return 0
+    if args.migrate:
+        res = perform_migration(Path(args.migrate[0]), Path(args.migrate[1]), cats)
+        print(json.dumps(res, indent=2))
+        return 0 if not res["errors"] else 1
+    return run_gui()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

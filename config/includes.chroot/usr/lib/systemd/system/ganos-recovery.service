@@ -1,0 +1,22 @@
+[Unit]
+Description=GanOS 27.0.0 Obsidian — Interactive Recovery & Update Console
+After=systemd-user-sessions.service plymouth-quit-wait.service local-fs.target
+Conflicts=getty@tty1.service sddm.service lightdm.service
+
+[Service]
+Type=simple
+ExecStart=/usr/sbin/ganos-recovery
+StandardInput=tty-force
+StandardOutput=tty
+StandardError=tty
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+TTYVTDisallocate=yes
+Restart=always
+RestartSec=1
+Environment=TERM=xterm-256color
+Environment=LANG=en_US.UTF-8
+
+[Install]
+WantedBy=ganos-recovery.target

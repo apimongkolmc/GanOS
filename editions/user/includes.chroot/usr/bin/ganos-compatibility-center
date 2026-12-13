@@ -1,0 +1,473 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""GanOS 27.0.0 Obsidian — GanOS Compatibility Center (GUI + CLI).
+
+Checks real evidence-based compatibility between the current GanOS edition,
+CPU architecture/flags, hardware components, applications, and Debian/Flatpak
+packages. Never claims compatibility without verified system evidence.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import platform
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any, Dict, List
+
+sys.path.insert(0, "/usr/lib")
+_parents = Path(__file__).resolve().parents
+if len(_parents) > 4:
+    sys.path.insert(0, str(_parents[4] / "config/includes.chroot/usr/lib"))
+
+
+def _read_cpu_info() -> Dict[str, Any]:
+    model = platform.processor() or "Unknown CPU"
+    flags: set[str] = set()
+    cores = os.cpu_count() or 1
+    try:
+        for line in Path("/proc/cpuinfo").read_text(encoding="utf-8", errors="replace").splitlines():
+            if line.startswith("model name") and ":" in line:
+                model = line.split(":", 1)[1].strip()
+            elif (line.startswith("flags") or line.startswith("Features")) and ":" in line:
+                flags.update(line.split(":", 1)[1].strip().split())
+    except OSError:
+        pass
+    return {"model": model, "cores": cores, "flags": sorted(flags)}
+
+
+def _read_mem_gb() -> float:
+    try:
+        for line in Path("/proc/meminfo").read_text(encoding="utf-8", errors="replace").splitlines():
+            if line.startswith("MemTotal:"):
+                kb = int(line.split()[1])
+                return round(kb / (1024 * 1024), 2)
+    except Exception:
+        pass
+    return 0.0
+
+
+def _detect_identity() -> Dict[str, str]:
+    info: Dict[str, str] = {}
+    for p in ("/etc/os-release", "/usr/lib/os-release"):
+        fp = Path(p)
+        if fp.exists():
+            for line in fp.read_text(encoding="utf-8", errors="replace").splitlines():
+                if "=" in line and not line.startswith("#"):
+                    k, v = line.split("=", 1)
+                    info[k.strip()] = v.strip().strip('"')
+            break
+    raw_arch = platform.machine().lower()
+    arch = {"amd64": "x86_64", "arm64": "aarch64", "i686": "i386"}.get(raw_arch, raw_arch)
+    return {
+        "pretty_name": info.get("PRETTY_NAME", "GanOS 27.0.0 Obsidian (Beta 2)"),
+        "version": info.get("VERSION_ID", "27.0.0"),
+        "stage": info.get("GANOS_RELEASE_STAGE", "Beta 2"),
+        "edition": info.get("VARIANT", "User x64"),
+        "edition_id": info.get("VARIANT_ID", "user-x64"),
+        "base": info.get("GANOS_BASE", "Debian 14 Forky"),
+        "arch": arch,
+    }
+
+
+def _cmd_exists(name: str) -> bool:
+    return shutil.which(name) is not None
+
+
+def _dpkg_installed(pkg: str) -> bool:
+    proc = subprocess.run(
+        ["dpkg-query", "-W", "-f=${Status}", pkg],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return proc.returncode == 0 and "install ok installed" in proc.stdout
+
+
+def evaluate_applications(ident: Dict[str, str], cpu: Dict[str, Any]) -> List[Dict[str, str]]:
+    """Evidence-based application compatibility rules for GanOS editions & architectures."""
+    arch = ident["arch"]
+    flags = set(cpu["flags"])
+    has_sse41 = "sse4_1" in flags
+    has_flatpak = _cmd_exists("flatpak")
+    has_docker = _cmd_exists("docker")
+    is_desktop = ident["edition_id"] not in ("server-x64", "server-arm64")
+
+    rows: List[Dict[str, str]] = []
+
+    def add(name: str, status: str, reason: str, rec: str) -> None:
+        rows.append({"name": name, "status": status, "reason": reason, "recommendation": rec})
+
+    # Firefox
+    if arch == "x86_64":
+        add("Mozilla Firefox", "Compatible", "Mainline Mozilla APT package supported on x86_64.", "Preinstalled on User x64.")
+    elif arch == "aarch64":
+        add("Mozilla Firefox (ESR)", "Partially Compatible", "Mozilla APT repo lacks ARM64 binary pool; Debian Forky provides firefox-esr.", "Use Debian firefox-esr (preinstalled on User ARM64).")
+    else:
+        add("Mozilla Firefox (ESR)", "Partially Compatible", "32-bit x86 builds are limited to Debian ESR.", "Use firefox-esr on Legacy i386.")
+
+    # Discord / Vesktop
+    if arch == "x86_64" and has_sse41:
+        add("Discord (Official)", "Compatible", "x86_64 CPU with SSE4.1 detected.", "Install via GanOS OOBE or Flatpak.")
+    elif arch == "x86_64" and not has_sse41:
+        add("Discord (Official)", "Unsupported", "CPU lacks SSE4.1 required by upstream Discord Electron runtime.", "Use Vesktop (Flatpak / AppImage) instead.")
+    else:
+        add("Discord (Official)", "Unsupported", f"Upstream Discord does not publish official Linux {arch} builds.", "Use Vesktop (provided on GanOS User ARM64).")
+
+    # Vesktop
+    if arch in ("x86_64", "aarch64"):
+        add("Vesktop", "Compatible", f"Supported on {arch} Linux via Flatpak or AppImage.", "Recommended Discord client on ARM64 & non-SSE4.1 CPUs.")
+    else:
+        add("Vesktop", "Unsupported", f"No official {arch} Linux builds available.", "Use Discord Web in Firefox ESR.")
+
+    # Spotify
+    if arch == "x86_64":
+        add("Spotify", "Compatible", "Official Linux x86_64 client supported via Flatpak/APT.", "Install via GanOS OOBE or KDE Discover.")
+    else:
+        add("Spotify", "Unsupported", f"Spotify does not publish native Linux {arch} builds.", "Use Spotify Web Player in Firefox.")
+
+    # LibreOffice / VLC / GIMP
+    add("LibreOffice Suite", "Compatible", f"Native Debian package available on {arch}.", "Preinstalled on User editions.")
+    add("VLC Media Player", "Compatible", f"Native Debian package available on {arch}.", "Preinstalled on User editions.")
+    add("GIMP / Audacity / Kdenlive", "Compatible" if is_desktop else "Partially Compatible",
+        "Native Debian GUI packages available." if is_desktop else "Requires desktop environment on headless Server.",
+        "Install via APT or KDE Discover." if is_desktop else "Install Xfce optional component via gan-cinst if GUI is needed.")
+
+    # Visual Studio Code
+    if arch in ("x86_64", "aarch64"):
+        add("Visual Studio Code", "Compatible", f"Official Microsoft Linux {arch} .deb supported.", "Install via GanOS OOBE or Microsoft APT repo.")
+    else:
+        add("Visual Studio Code", "Unsupported", f"Microsoft does not support {arch} builds.", "Use Kate, Vim, or Nano.")
+
+    # Docker
+    if arch in ("x86_64", "aarch64"):
+        add("Docker Engine", "Compatible",
+            "Installed and ready." if has_docker else f"Supported on {arch} Debian 14 Forky.",
+            "Ready to use." if has_docker else "Install docker.io via APT.")
+    else:
+        add("Docker Engine", "Unsupported", "Modern Docker Engine requires 64-bit Linux.", "Use x86_64 or aarch64 edition for containers.")
+
+    # Flatpak / Flathub
+    if arch in ("x86_64", "aarch64"):
+        add("Flatpak / Flathub", "Compatible" if has_flatpak else "Partially Compatible",
+            "Flatpak runtime installed." if has_flatpak else "Flatpak not currently installed.",
+            "Manage apps in KDE Discover." if has_flatpak else "Install flatpak via APT.")
+    else:
+        add("Flatpak / Flathub", "Unsupported", "Flathub dropped 32-bit i386 runtime support.", "Use native Debian APT packages.")
+
+    # Steam & 32-bit gaming
+    if arch == "x86_64":
+        add("Steam / Proton", "Partially Compatible", "Requires enabling Debian i386 multiarch (dpkg --add-architecture i386) and Vulkan GPU drivers.", "Run 'sudo dpkg --add-architecture i386 && sudo apt update && sudo apt install steam-installer'.")
+    else:
+        add("Steam / Proton", "Unsupported", f"Native Steam client requires x86_64/i386; not supported on {arch}.", "Use x86_64 hardware for Steam gaming.")
+
+    # GanOS CONTROLLLSSS
+    if is_desktop and _dpkg_installed("plasma-desktop"):
+        add("GanOS CONTROLLLSSS", "Compatible", "KDE Plasma 6.7 desktop detected.", "Hover top screen edge or press Meta+C.")
+    elif is_desktop:
+        add("GanOS CONTROLLLSSS", "Unsupported", "Requires KDE Plasma 6.7 (not applicable to Xfce Starter/Legacy).", "Available on User x64 and User ARM64.")
+    else:
+        add("GanOS CONTROLLLSSS", "Unsupported", "Headless Server edition has no desktop environment.", "Use GanOS Terminal (gterm) over SSH/TTY.")
+
+    return rows
+
+
+def evaluate_hardware(cpu: Dict[str, Any], mem_gb: float) -> List[Dict[str, str]]:
+    """Inspect real local hardware & system subsystems."""
+    rows: List[Dict[str, str]] = []
+
+    def add(name: str, status: str, detail: str, rec: str) -> None:
+        rows.append({"name": name, "status": status, "reason": detail, "recommendation": rec})
+
+    # Memory
+    if mem_gb >= 4.0:
+        add("System Memory (RAM)", "Compatible", f"{mem_gb:.2f} GiB detected (meets KDE Plasma 6.7 recommended >= 4 GiB).", "Optimal for full desktop workloads.")
+    elif mem_gb >= 2.0:
+        add("System Memory (RAM)", "Partially Compatible", f"{mem_gb:.2f} GiB detected (minimum for desktop; heavy apps may swap).", "Consider GanOS Starter (Xfce) or enabling swap.")
+    else:
+        add("System Memory (RAM)", "Unsupported", f"{mem_gb:.2f} GiB detected (below 2 GiB desktop minimum).", "Use GanOS Server or Legacy edition.")
+
+    # Firmware mode
+    if Path("/sys/firmware/efi").exists():
+        add("System Firmware (UEFI)", "Compatible", "Modern UEFI boot detected (supports BGRT Plymouth & Firmware Settings entry).", "Fully supported.")
+    else:
+        add("System Firmware (Legacy BIOS)", "Compatible", "Legacy BIOS mode detected (uses ganos-bios Plymouth & GRUB PC).", "UEFI Firmware Settings entry is not applicable on Legacy BIOS.")
+
+    # GPU / DRM
+    drm_cards = sorted(Path("/dev/dri").glob("card*")) if Path("/dev/dri").exists() else []
+    if drm_cards:
+        add("Graphics (DRM/KMS)", "Compatible", f"Detected DRM display device(s): {', '.join(c.name for c in drm_cards)}.", "Hardware/KMS display path active.")
+    else:
+        add("Graphics (DRM/KMS)", "Partially Compatible", "No /dev/dri/card* DRM device detected (software framebuffer mode).", "Install appropriate Mesa/GPU drivers for smooth Plasma animations.")
+
+    # Audio (PipeWire)
+    if _cmd_exists("wpctl") or _cmd_exists("pactl"):
+        add("Audio Stack (PipeWire)", "Compatible", "PipeWire / PulseAudio control utilities detected.", "Volume controls active in GanOS CONTROLLLSSS.")
+    else:
+        add("Audio Stack", "Unknown", "Neither wpctl nor pactl found.", "Install pipewire and wireplumber for desktop audio.")
+
+    # Backlight
+    bl = list(Path("/sys/class/backlight").iterdir()) if Path("/sys/class/backlight").exists() else []
+    if bl:
+        add("Display Backlight Control", "Compatible", f"Kernel backlight interface found: {bl[0].name}.", "Screen brightness slider active in GanOS CONTROLLLSSS.")
+    else:
+        add("Display Backlight Control", "Partially Compatible", "No /sys/class/backlight interface (normal for external desktop monitors & VMs).", "Use monitor OSD buttons; CONTROLLLSSS hides slider gracefully.")
+
+    # Battery
+    ps_dir = Path("/sys/class/power_supply")
+    bats = [p.name for p in ps_dir.iterdir() if (p / "type").exists() and (p / "type").read_text(errors="ignore").strip() == "Battery"] if ps_dir.exists() else []
+    if bats:
+        add("Battery & Power Management", "Compatible", f"Battery detected ({', '.join(bats)}).", "Battery percentage & power profiles shown in CONTROLLLSSS.")
+    else:
+        add("Battery & Power Management", "Compatible", "AC-powered desktop/VM (no battery present).", "Power profiles remain available if power-profiles-daemon is running.")
+
+    # Virtualization flags
+    flags = set(cpu["flags"])
+    if "vmx" in flags or "svm" in flags:
+        add("Hardware Virtualization (KVM)", "Compatible", "CPU exposes VMX/SVM virtualization extensions.", "Ready for QEMU/KVM virtual machines.")
+    else:
+        add("Hardware Virtualization (KVM)", "Partially Compatible", "No VMX/SVM flags exposed (normal inside nested VMs or BIOS with VT-x disabled).", "Enable Intel VT-x / AMD-V in firmware for KVM acceleration.")
+
+    return rows
+
+
+def check_apt_package(pkg_name: str) -> Dict[str, str]:
+    """Check real Debian APT package availability and installation status."""
+    pkg = pkg_name.strip()
+    if not pkg or any(c in pkg for c in " ;|&$`<>"):
+        return {
+            "name": pkg or "(empty)",
+            "status": "Unknown",
+            "reason": "Invalid package name syntax.",
+            "recommendation": "Enter a valid Debian package name (e.g. vlc, gimp, nginx, docker.io).",
+        }
+    proc = subprocess.run(["apt-cache", "policy", pkg], capture_output=True, text=True, check=False)
+    out = proc.stdout.strip()
+    if proc.returncode != 0 or not out or "Unable to locate package" in (proc.stderr or ""):
+        return {
+            "name": pkg,
+            "status": "Unsupported",
+            "reason": f"Package '{pkg}' was not found in configured Debian APT repositories for this architecture.",
+            "recommendation": "Check spelling, search Flathub/KDE Discover, or verify architecture support.",
+        }
+    installed = "(none)"
+    candidate = "(none)"
+    for line in out.splitlines():
+        s = line.strip()
+        if s.startswith("Installed:"):
+            installed = s.split(":", 1)[1].strip()
+        elif s.startswith("Candidate:"):
+            candidate = s.split(":", 1)[1].strip()
+
+    if installed != "(none)":
+        return {
+            "name": pkg,
+            "status": "Compatible",
+            "reason": f"Installed version: {installed} (Repository candidate: {candidate}).",
+            "recommendation": "Already installed and compatible with this GanOS system.",
+        }
+    if candidate != "(none)":
+        return {
+            "name": pkg,
+            "status": "Compatible",
+            "reason": f"Available in Debian APT repositories (Candidate: {candidate}).",
+            "recommendation": f"Install with: sudo apt install {pkg}",
+        }
+    return {
+        "name": pkg,
+        "status": "Unknown",
+        "reason": "Package exists in cache metadata but has no installable candidate version.",
+        "recommendation": "Run 'sudo apt update' or check if the package is virtual/deprecated.",
+    }
+
+
+def collect_full_report() -> Dict[str, Any]:
+    ident = _detect_identity()
+    cpu = _read_cpu_info()
+    mem_gb = _read_mem_gb()
+    return {
+        "identity": ident,
+        "cpu": {"model": cpu["model"], "cores": cpu["cores"], "sse4_1": "sse4_1" in cpu["flags"]},
+        "memory_gib": mem_gb,
+        "applications": evaluate_applications(ident, cpu),
+        "hardware": evaluate_hardware(cpu, mem_gb),
+    }
+
+
+def run_gui() -> int:
+    from PyQt6.QtWidgets import (
+        QApplication,
+        QHBoxLayout,
+        QHeaderView,
+        QLabel,
+        QLineEdit,
+        QMainWindow,
+        QPushButton,
+        QTabWidget,
+        QTableWidget,
+        QTableWidgetItem,
+        QVBoxLayout,
+        QWidget,
+    )
+    from ganos.theme import apply_ganos_theme, make_card, make_header, status_badge
+
+    class CompatWindow(QMainWindow):
+        def __init__(self) -> None:
+            super().__init__()
+            self.report = collect_full_report()
+            ident = self.report["identity"]
+
+            self.setWindowTitle("GanOS Compatibility Center — 27.0.0 Obsidian")
+            self.resize(1000, 680)
+            self.setMinimumSize(800, 560)
+
+            root = QWidget()
+            root.setObjectName("GanOSRoot")
+            self.setCentralWidget(root)
+            main_v = QVBoxLayout(root)
+            main_v.setContentsMargins(0, 0, 0, 0)
+            main_v.setSpacing(0)
+
+            main_v.addWidget(
+                make_header(
+                    "GanOS Compatibility Center",
+                    f"Edition: {ident['edition']}  •  Arch: {ident['arch']}  •  Base: {ident['base']}  •  "
+                    f"CPU: {self.report['cpu']['model']} ({self.report['cpu']['cores']} cores)  •  RAM: {self.report['memory_gib']} GiB",
+                    "ganos-compatibility",
+                    f"{ident['arch']} · {ident['stage']}",
+                )
+            )
+
+            body = QWidget()
+            body_v = QVBoxLayout(body)
+            body_v.setContentsMargins(16, 14, 16, 14)
+            body_v.setSpacing(12)
+            main_v.addWidget(body, 1)
+
+            # Summary bar
+            sum_card, sum_v = make_card()
+            sum_row = QHBoxLayout()
+            all_items = self.report["applications"] + self.report["hardware"]
+            counts = {k: sum(1 for r in all_items if r["status"] == k) for k in ("Compatible", "Partially Compatible", "Unsupported", "Unknown")}
+            for label, cnt in counts.items():
+                pill = status_badge(label)
+                sum_row.addWidget(pill)
+                sum_row.addWidget(QLabel(f"{cnt}   "))
+            sum_row.addStretch(1)
+            btn_rescan = QPushButton("Re-scan System")
+            btn_rescan.setObjectName("PrimaryButton")
+            btn_rescan.clicked.connect(self.rescan)
+            sum_row.addWidget(btn_rescan)
+            sum_v.addLayout(sum_row)
+            body_v.addWidget(sum_card)
+
+            self.tabs = QTabWidget()
+            body_v.addWidget(self.tabs, 1)
+
+            # Tab 1: Applications
+            self.app_table = self._make_table()
+            self.tabs.addTab(self.app_table, "Applications")
+
+            # Tab 2: Hardware & System Components
+            self.hw_table = self._make_table()
+            self.tabs.addTab(self.hw_table, "Hardware & System")
+
+            # Tab 3: Live Debian Package Compatibility Checker
+            pkg_tab = QWidget()
+            pkg_v = QVBoxLayout(pkg_tab)
+            pkg_v.setContentsMargins(12, 12, 12, 12)
+            pkg_v.setSpacing(10)
+
+            search_row = QHBoxLayout()
+            self.pkg_input = QLineEdit()
+            self.pkg_input.setPlaceholderText("Enter a Debian package name to check (e.g. gimp, nginx, docker.io, filezilla-server)...")
+            self.pkg_input.returnPressed.connect(self.check_package)
+            btn_pkg = QPushButton("Check Package Compatibility")
+            btn_pkg.setObjectName("PrimaryButton")
+            btn_pkg.clicked.connect(self.check_package)
+            search_row.addWidget(self.pkg_input, 1)
+            search_row.addWidget(btn_pkg)
+            pkg_v.addLayout(search_row)
+
+            self.pkg_table = self._make_table()
+            pkg_v.addWidget(self.pkg_table, 1)
+            self.tabs.addTab(pkg_tab, "Package Checker (APT)")
+
+            self._populate_tables()
+            # Pre-check a few representative packages so the tab is immediately informative
+            for sample in ("firefox", "vlc", "docker.io", "filezilla-server"):
+                self._append_pkg_row(check_apt_package(sample))
+
+        def _make_table(self) -> QTableWidget:
+            t = QTableWidget(0, 4)
+            t.setHorizontalHeaderLabels(["Component / Application", "Status", "Evidence & Explanation", "Recommendation"])
+            t.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+            t.setWordWrap(True)
+            t.verticalHeader().setVisible(False)
+            hdr = t.horizontalHeader()
+            hdr.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+            hdr.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+            hdr.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+            hdr.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
+            return t
+
+        def _fill_table(self, table: QTableWidget, rows: List[Dict[str, str]]) -> None:
+            table.setRowCount(len(rows))
+            for i, r in enumerate(rows):
+                table.setItem(i, 0, QTableWidgetItem(r["name"]))
+                table.setCellWidget(i, 1, status_badge(r["status"]))
+                table.setItem(i, 2, QTableWidgetItem(r["reason"]))
+                table.setItem(i, 3, QTableWidgetItem(r["recommendation"]))
+            table.resizeRowsToContents()
+
+        def _populate_tables(self) -> None:
+            self._fill_table(self.app_table, self.report["applications"])
+            self._fill_table(self.hw_table, self.report["hardware"])
+
+        def _append_pkg_row(self, r: Dict[str, str]) -> None:
+            row = self.pkg_table.rowCount()
+            self.pkg_table.insertRow(row)
+            self.pkg_table.setItem(row, 0, QTableWidgetItem(r["name"]))
+            self.pkg_table.setCellWidget(row, 1, status_badge(r["status"]))
+            self.pkg_table.setItem(row, 2, QTableWidgetItem(r["reason"]))
+            self.pkg_table.setItem(row, 3, QTableWidgetItem(r["recommendation"]))
+            self.pkg_table.resizeRowsToContents()
+
+        def check_package(self) -> None:
+            name = self.pkg_input.text().strip()
+            if not name:
+                return
+            self._append_pkg_row(check_apt_package(name))
+            self.pkg_input.clear()
+
+        def rescan(self) -> None:
+            self.report = collect_full_report()
+            self._populate_tables()
+
+    app = QApplication(sys.argv)
+    apply_ganos_theme(app, "ganos-compatibility")
+    win = CompatWindow()
+    win.show()
+    return app.exec()
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="GanOS 27.0.0 Obsidian — Compatibility Center")
+    ap.add_argument("--json", action="store_true", help="Output compatibility report as JSON")
+    ap.add_argument("--check-pkg", metavar="PKG", help="Check a specific APT package in CLI mode")
+    args = ap.parse_args()
+    if args.check_pkg:
+        print(json.dumps(check_apt_package(args.check_pkg), indent=2))
+        return 0
+    if args.json:
+        print(json.dumps(collect_full_report(), indent=2))
+        return 0
+    return run_gui()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

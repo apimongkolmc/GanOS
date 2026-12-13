@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=GanOS Migration Tool
+GenericName=Linux User Data Migration Assistant
+Comment=Safely copy personal files and portable user settings from another Linux installation into GanOS
+Exec=/usr/bin/ganos-migration-tool
+Icon=ganos-migration
+Terminal=false
+Categories=System;Utility;Qt;
+Keywords=migrate;migration;transfer;files;backup;ganos;
+StartupNotify=true

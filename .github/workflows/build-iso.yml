@@ -5,15 +5,15 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "GanOS release version string (e.g. 27.0.0-beta1)"
+        description: "GanOS release version string (e.g. 27.0.0-beta2)"
         required: false
-        default: "27.0.0-beta1"
+        default: "27.0.0-beta2"
       edition:
         description: "Edition to build: all, user-x64, user-arm64, server-x64, server-arm64, starter, legacy, raspberry-pi"
         required: false
         default: "all"
       release_tag:
-        description: "Optional GitHub Release tag to upload assets to (e.g. 2027-00-beta1)"
+        description: "Optional GitHub Release tag to upload assets to (e.g. 2027-00-beta2)"
         required: false
         default: ""
   push:
@@ -125,7 +125,7 @@ jobs:
           elif [[ -n "${REL_TAG}" ]]; then
             VER="${REL_TAG}"
           else
-            VER="27.0.0-beta1"
+            VER="27.0.0-beta2"
           fi
 
           echo "version=${VER}" >> "${GITHUB_OUTPUT}"
@@ -214,7 +214,7 @@ jobs:
           elif [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
             VER="${GITHUB_REF#refs/tags/v}"
           else
-            VER="27.0.0-beta1"
+            VER="27.0.0-beta2"
           fi
           chmod +x scripts/build-proot-rootfs.sh
           GANOS_VERSION="${VER}" ./scripts/build-proot-rootfs.sh --arch amd64

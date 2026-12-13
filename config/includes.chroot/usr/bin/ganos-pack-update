@@ -1,0 +1,124 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""GanOS 27.0.0 Obsidian — Official .ganupd Update Package Builder & Signer.
+
+Creates cryptographically signed .ganupd packages matching:
+    ganos-[mainver]_[minor]_[minor2]-[arch]-update.ganupd
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import tarfile
+import tempfile
+from datetime import datetime, timezone
+from pathlib import Path
+
+sys.path.insert(0, "/usr/lib")
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+from ganos.ganupd import SUPPORTED_ARCHES, format_ganupd_filename, sha256_file  # noqa: E402
+
+
+def build_ganupd(
+    mainver: int,
+    minor: int,
+    minor2: int,
+    arch: str,
+    payload_dir: Path,
+    privkey_path: Path,
+    out_dir: Path,
+    changelog: str = "",
+) -> Path:
+    if arch not in SUPPORTED_ARCHES:
+        raise ValueError(f"Unsupported arch: {arch}")
+    if not payload_dir.is_dir():
+        raise FileNotFoundError(f"Payload directory not found: {payload_dir}")
+    if not privkey_path.is_file():
+        raise FileNotFoundError(f"Private signing key not found: {privkey_path}")
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    pkg_name = format_ganupd_filename(mainver, minor, minor2, arch)
+    pkg_path = out_dir / pkg_name
+
+    files_map = {}
+    for root, _, filenames in os.walk(payload_dir):
+        for fn in sorted(filenames):
+            full = Path(root) / fn
+            rel = full.relative_to(payload_dir).as_posix()
+            files_map["/" + rel] = sha256_file(full)
+
+    manifest = {
+        "format": "ganupd-v1",
+        "os": "GanOS",
+        "codename": "Obsidian",
+        "version": f"{mainver}.{minor}.{minor2}",
+        "arch": arch,
+        "release_date": datetime.now(timezone.utc).isoformat(),
+        "changelog": changelog or f"GanOS {mainver}.{minor}.{minor2} ({arch}) system update.",
+        "files": files_map,
+    }
+
+    with tempfile.TemporaryDirectory(prefix="ganos-pack-") as tmp:
+        tmp_p = Path(tmp)
+        m_file = tmp_p / "manifest.json"
+        s_file = tmp_p / "manifest.sig"
+        m_bytes = (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode("utf-8")
+        m_file.write_bytes(m_bytes)
+
+        subprocess.run(
+            [
+                "openssl",
+                "pkeyutl",
+                "-sign",
+                "-inkey",
+                str(privkey_path),
+                "-rawin",
+                "-in",
+                str(m_file),
+                "-out",
+                str(s_file),
+            ],
+            check=True,
+        )
+
+        with tarfile.open(pkg_path, "w:gz") as tf:
+            tf.add(m_file, arcname="manifest.json")
+            tf.add(s_file, arcname="manifest.sig")
+            for root, _, filenames in os.walk(payload_dir):
+                for fn in sorted(filenames):
+                    full = Path(root) / fn
+                    rel = full.relative_to(payload_dir).as_posix()
+                    tf.add(full, arcname=f"payload/{rel}")
+
+    digest = sha256_file(pkg_path)
+    Path(str(pkg_path) + ".sha256").write_text(f"{digest}  {pkg_name}\n", encoding="utf-8")
+    return pkg_path
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="Build & sign an official GanOS .ganupd update package.")
+    ap.add_argument("--version", required=True, help="Target version, e.g. 27.1.0")
+    ap.add_argument("--arch", required=True, choices=SUPPORTED_ARCHES, help="Target architecture")
+    ap.add_argument("--payload-dir", required=True, type=Path, help="Directory of rootfs overlay files")
+    ap.add_argument("--privkey", required=True, type=Path, help="Ed25519 PEM private key")
+    ap.add_argument("--out-dir", default=Path("."), type=Path, help="Output directory")
+    ap.add_argument("--changelog", default="", help="Release notes text")
+    args = ap.parse_args()
+
+    parts = [int(x) for x in args.version.split(".")]
+    if len(parts) != 3:
+        ap.error("--version must have 3 numeric components, e.g. 27.1.0")
+
+    pkg = build_ganupd(parts[0], parts[1], parts[2], args.arch, args.payload_dir, args.privkey, args.out_dir, args.changelog)
+    print(f"Created signed update package: {pkg}")
+    print(f"SHA-256 sidecar:               {pkg}.sha256")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

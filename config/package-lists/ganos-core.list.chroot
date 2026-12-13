@@ -85,10 +85,13 @@ fastfetch
 neofetch
 #endif
 
-# Essential CLI Utilities
+# Essential CLI Utilities & GanOS Recovery / .ganupd Verification
 ca-certificates
 curl
 wget
 less
 nano
 python3
+python3-rich
+openssl
+pciutils
