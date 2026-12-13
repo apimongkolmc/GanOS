@@ -4,7 +4,7 @@ Comment=Official GanOS 27.0.0 Obsidian icon theme preserving KDE Breeze Dark ico
 Inherits=breeze-dark,breeze,hicolor
 Example=start-here-ganos
 FollowsColorScheme=true
-Directories=16x16/apps,16x16/places,22x22/apps,22x22/places,24x24/apps,24x24/places,32x32/apps,32x32/places,48x48/apps,48x48/places,64x64/apps,64x64/places,128x128/apps,128x128/places,256x256/apps,256x256/places,512x512/apps,512x512/places
+Directories=16x16/apps,16x16/places,22x22/apps,22x22/places,24x24/apps,24x24/places,32x32/apps,32x32/places,48x48/apps,48x48/places,64x64/apps,64x64/places,128x128/apps,128x128/places,256x256/apps,256x256/places,512x512/apps,512x512/places,scalable/apps
 
 [16x16/apps]
 Context=Applications
@@ -130,4 +130,11 @@ Context=Places
 Size=512
 MinSize=256
 MaxSize=1024
+Type=Scalable
+
+[scalable/apps]
+Context=Applications
+Size=64
+MinSize=16
+MaxSize=512
 Type=Scalable

@@ -1,0 +1,478 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# GanOS 27.0.0 Obsidian (Beta) — GanOS CONTROLLLSSS Hardware & System Control Helper
+#
+# Lightweight, on-demand CLI backend invoked by the native KDE Plasma 6.7
+# `org.ganos.controlllsss` plasmoid. Runs zero background daemons and talks
+# strictly to real Linux / KDE Plasma / PipeWire / NetworkManager / BlueZ /
+# UPower / PowerDevil / KWin / MPRIS interfaces — zero fake controls.
+
+from __future__ import annotations
+
+import glob
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+
+def run_cmd(cmd: list[str], timeout: float = 2.5) -> tuple[int, str, str]:
+    try:
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+        return proc.returncode, proc.stdout.strip(), proc.stderr.strip()
+    except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
+        return 127, "", ""
+
+
+def get_wifi_status() -> dict:
+    if not shutil.which("nmcli"):
+        return {"available": False, "enabled": False, "connected": False, "ssid": "", "signal": 0}
+
+    rc, devs, _ = run_cmd(["nmcli", "-t", "-f", "TYPE,STATE,CONNECTION", "device"])
+    has_wifi_hw = any(line.startswith("wifi:") for line in devs.splitlines())
+    if not has_wifi_hw:
+        return {"available": False, "enabled": False, "connected": False, "ssid": "", "signal": 0}
+
+    _, radio, _ = run_cmd(["nmcli", "radio", "wifi"])
+    enabled = radio.strip().lower() == "enabled"
+    connected = False
+    ssid = ""
+    signal = 0
+    if enabled:
+        rc2, active, _ = run_cmd(["nmcli", "-t", "-f", "ACTIVE,SSID,SIGNAL", "dev", "wifi"])
+        if rc2 == 0:
+            for line in active.splitlines():
+                if line.startswith("yes:"):
+                    parts = line.split(":")
+                    connected = True
+                    ssid = parts[1] if len(parts) > 1 else ""
+                    try:
+                        signal = int(parts[2]) if len(parts) > 2 else 0
+                    except ValueError:
+                        signal = 0
+                    break
+    return {
+        "available": True,
+        "enabled": enabled,
+        "connected": connected,
+        "ssid": ssid,
+        "signal": signal,
+    }
+
+
+def get_bluetooth_status() -> dict:
+    if not shutil.which("bluetoothctl"):
+        return {"available": False, "enabled": False, "connected": False, "device": ""}
+
+    rc, show, _ = run_cmd(["bluetoothctl", "show"])
+    if rc != 0 or "No default controller" in show or not show:
+        return {"available": False, "enabled": False, "connected": False, "device": ""}
+
+    powered = "Powered: yes" in show
+    device = ""
+    if powered:
+        rc2, devs, _ = run_cmd(["bluetoothctl", "devices", "Connected"])
+        if rc2 == 0 and devs:
+            first = devs.splitlines()[0].split(" ", 2)
+            if len(first) >= 3:
+                device = first[2].strip()
+    return {
+        "available": True,
+        "enabled": powered,
+        "connected": bool(device),
+        "device": device,
+    }
+
+
+def get_volume_status() -> dict:
+    if shutil.which("wpctl"):
+        rc, out, _ = run_cmd(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"])
+        if rc == 0 and "Volume:" in out:
+            m = re.search(r"Volume:\s*([0-9.]+)", out)
+            vol = int(round(float(m.group(1)) * 100)) if m else 50
+            muted = "[MUTED]" in out
+            return {"available": True, "volume": max(0, min(100, vol)), "muted": muted}
+
+    if shutil.which("pactl"):
+        rc, out, _ = run_cmd(["pactl", "get-sink-volume", "@DEFAULT_SINK@"])
+        rc_m, out_m, _ = run_cmd(["pactl", "get-sink-mute", "@DEFAULT_SINK@"])
+        if rc == 0:
+            m = re.search(r"(\d+)%", out)
+            vol = int(m.group(1)) if m else 50
+            muted = rc_m == 0 and "yes" in out_m.lower()
+            return {"available": True, "volume": max(0, min(100, vol)), "muted": muted}
+
+    return {"available": False, "volume": 0, "muted": False}
+
+
+def get_brightness_status() -> dict:
+    # Prefer KDE PowerDevil D-Bus when available
+    if shutil.which("busctl"):
+        rc_b, out_b, _ = run_cmd([
+            "busctl", "--user", "call",
+            "org.kde.Solid.PowerManagement",
+            "/org/kde/Solid/PowerManagement/Actions/BrightnessControl",
+            "org.kde.Solid.PowerManagement.Actions.BrightnessControl",
+            "brightness",
+        ])
+        rc_m, out_m, _ = run_cmd([
+            "busctl", "--user", "call",
+            "org.kde.Solid.PowerManagement",
+            "/org/kde/Solid/PowerManagement/Actions/BrightnessControl",
+            "org.kde.Solid.PowerManagement.Actions.BrightnessControl",
+            "brightnessMax",
+        ])
+        if rc_b == 0 and rc_m == 0:
+            try:
+                cur = int(out_b.split()[-1])
+                mx = int(out_m.split()[-1])
+                if mx > 0:
+                    return {"available": True, "percent": max(0, min(100, int(round(cur * 100 / mx))))}
+            except (ValueError, IndexError):
+                pass
+
+    # Fallback: Linux kernel sysfs backlight class (laptops / eDP panels)
+    backlights = sorted(glob.glob("/sys/class/backlight/*"))
+    if backlights:
+        bl = Path(backlights[0])
+        try:
+            cur = int((bl / "brightness").read_text().strip())
+            mx = int((bl / "max_brightness").read_text().strip())
+            if mx > 0:
+                return {"available": True, "percent": max(0, min(100, int(round(cur * 100 / mx))))}
+        except (OSError, ValueError):
+            pass
+
+    return {"available": False, "percent": 0}
+
+
+def get_nightlight_status() -> dict:
+    if not shutil.which("busctl"):
+        return {"available": False, "active": False, "inhibited": False, "temperature": 0}
+
+    rc_r, out_r, _ = run_cmd([
+        "busctl", "--user", "get-property",
+        "org.kde.KWin", "/org/kde/KWin/NightLight",
+        "org.kde.KWin.NightLight", "running",
+    ])
+    if rc_r != 0:
+        return {"available": False, "active": False, "inhibited": False, "temperature": 0}
+
+    running = out_r.endswith("true")
+    rc_i, out_i, _ = run_cmd([
+        "busctl", "--user", "get-property",
+        "org.kde.KWin", "/org/kde/KWin/NightLight",
+        "org.kde.KWin.NightLight", "inhibited",
+    ])
+    inhibited = rc_i == 0 and out_i.endswith("true")
+    rc_t, out_t, _ = run_cmd([
+        "busctl", "--user", "get-property",
+        "org.kde.KWin", "/org/kde/KWin/NightLight",
+        "org.kde.KWin.NightLight", "currentTemperature",
+    ])
+    temp = 0
+    if rc_t == 0:
+        try:
+            temp = int(out_t.split()[-1])
+        except (ValueError, IndexError):
+            temp = 0
+    return {
+        "available": True,
+        "active": running and not inhibited,
+        "inhibited": inhibited,
+        "temperature": temp,
+    }
+
+
+def get_battery_power_status() -> dict:
+    has_battery = False
+    percent = 100
+    status = "AC Power"
+    for bat_dir in sorted(glob.glob("/sys/class/power_supply/BAT*")):
+        p = Path(bat_dir)
+        try:
+            cap = int((p / "capacity").read_text().strip())
+            st = (p / "status").read_text().strip()
+            has_battery = True
+            percent = max(0, min(100, cap))
+            status = st
+            break
+        except (OSError, ValueError):
+            continue
+
+    profile = "balanced"
+    available_profiles = ["power-saver", "balanced"]
+    if shutil.which("powerprofilesctl"):
+        rc, out, _ = run_cmd(["powerprofilesctl", "get"])
+        if rc == 0 and out:
+            profile = out.strip()
+        rc_l, out_l, _ = run_cmd(["powerprofilesctl", "list"])
+        if rc_l == 0 and out_l:
+            found = [
+                m.group(1)
+                for m in re.finditer(r"^\s*\*?\s*(performance|balanced|power-saver):", out_l, re.M)
+            ]
+            if found:
+                available_profiles = found
+
+    return {
+        "hasBattery": has_battery,
+        "percent": percent,
+        "status": status,
+        "profile": profile,
+        "availableProfiles": available_profiles,
+    }
+
+
+def get_appearance_status() -> dict:
+    scheme = "GanOSObsidian"
+    for cfg in [
+        Path.home() / ".config/kdeglobals",
+        Path("/etc/xdg/kdeglobals"),
+    ]:
+        if cfg.exists():
+            try:
+                for line in cfg.read_text(encoding="utf-8", errors="ignore").splitlines():
+                    if line.startswith("ColorScheme="):
+                        scheme = line.split("=", 1)[1].strip()
+                        break
+                if scheme:
+                    break
+            except OSError:
+                pass
+    is_dark = "light" not in scheme.lower()
+    return {"mode": "dark" if is_dark else "light", "colorScheme": scheme}
+
+
+def get_display_status() -> dict:
+    summary = "Display Settings"
+    outputs = 1
+    if shutil.which("kscreen-doctor"):
+        rc, out, _ = run_cmd(["kscreen-doctor", "-j"])
+        if rc == 0 and out:
+            try:
+                data = json.loads(out)
+                enabled = [o for o in data.get("outputs", []) if o.get("enabled")]
+                outputs = max(1, len(enabled))
+                if enabled:
+                    primary = next((o for o in enabled if o.get("primary")), enabled[0])
+                    size = primary.get("size", {})
+                    w, h = size.get("width", 0), size.get("height", 0)
+                    if w and h:
+                        summary = f"{w}×{h}" + (f" ({outputs} displays)" if outputs > 1 else "")
+            except (ValueError, KeyError, TypeError):
+                pass
+    return {"outputs": outputs, "summary": summary}
+
+
+def cmd_status() -> int:
+    payload = {
+        "wifi": get_wifi_status(),
+        "bluetooth": get_bluetooth_status(),
+        "volume": get_volume_status(),
+        "brightness": get_brightness_status(),
+        "nightLight": get_nightlight_status(),
+        "power": get_battery_power_status(),
+        "appearance": get_appearance_status(),
+        "display": get_display_status(),
+    }
+    print(json.dumps(payload))
+    return 0
+
+
+def cmd_wifi(action: str) -> int:
+    if not shutil.which("nmcli"):
+        return 1
+    if action == "toggle":
+        cur = get_wifi_status()
+        target = "off" if cur["enabled"] else "on"
+    elif action in ("on", "off"):
+        target = action
+    else:
+        return 2
+    rc, _, _ = run_cmd(["nmcli", "radio", "wifi", target])
+    return rc
+
+
+def cmd_bluetooth(action: str) -> int:
+    if not shutil.which("bluetoothctl"):
+        return 1
+    if action == "toggle":
+        cur = get_bluetooth_status()
+        target = "off" if cur["enabled"] else "on"
+    elif action in ("on", "off"):
+        target = action
+    else:
+        return 2
+    rc, _, _ = run_cmd(["bluetoothctl", "power", target])
+    return rc
+
+
+def cmd_volume(action: str, value: str | None = None) -> int:
+    if shutil.which("wpctl"):
+        if action == "toggle-mute":
+            return run_cmd(["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"])[0]
+        if action == "set" and value is not None:
+            pct = max(0, min(100, int(round(float(value)))))
+            return run_cmd(["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", f"{pct}%"])[0]
+    if shutil.which("pactl"):
+        if action == "toggle-mute":
+            return run_cmd(["pactl", "set-sink-mute", "@DEFAULT_SINK@", "toggle"])[0]
+        if action == "set" and value is not None:
+            pct = max(0, min(100, int(round(float(value)))))
+            return run_cmd(["pactl", "set-sink-volume", "@DEFAULT_SINK@", f"{pct}%"])[0]
+    return 1
+
+
+def cmd_brightness(value: str) -> int:
+    pct = max(5, min(100, int(round(float(value)))))
+    if shutil.which("busctl"):
+        rc_m, out_m, _ = run_cmd([
+            "busctl", "--user", "call",
+            "org.kde.Solid.PowerManagement",
+            "/org/kde/Solid/PowerManagement/Actions/BrightnessControl",
+            "org.kde.Solid.PowerManagement.Actions.BrightnessControl",
+            "brightnessMax",
+        ])
+        if rc_m == 0:
+            try:
+                mx = int(out_m.split()[-1])
+                if mx > 0:
+                    target = int(round(mx * pct / 100))
+                    rc, _, _ = run_cmd([
+                        "busctl", "--user", "call",
+                        "org.kde.Solid.PowerManagement",
+                        "/org/kde/Solid/PowerManagement/Actions/BrightnessControl",
+                        "org.kde.Solid.PowerManagement.Actions.BrightnessControl",
+                        "setBrightness", "i", str(target),
+                    ])
+                    return rc
+            except (ValueError, IndexError):
+                pass
+    return 1
+
+
+def cmd_nightlight() -> int:
+    if not shutil.which("busctl"):
+        return 1
+    # Ensure Night Light is enabled or toggle via KWin D-Bus shortcut/inhibition
+    rc, _, _ = run_cmd([
+        "busctl", "--user", "call",
+        "org.kde.kglobalaccel", "/component/kwin",
+        "org.kde.kglobalaccel.Component", "invokeShortcut",
+        "s", "Toggle Night Color",
+    ])
+    if rc == 0:
+        return 0
+    # Fallback: toggle inhibition state via kwriteconfig6 + reconfigure
+    cur = get_nightlight_status()
+    new_active = "false" if cur.get("active") else "true"
+    if shutil.which("kwriteconfig6"):
+        run_cmd(["kwriteconfig6", "--file", "kwinrc", "--group", "NightColor", "--key", "Active", new_active])
+        run_cmd(["kwriteconfig6", "--file", "kwinrc", "--group", "NightColor", "--key", "Mode", "Constant"])
+        run_cmd(["busctl", "--user", "call", "org.kde.KWin", "/KWin", "org.kde.KWin", "reconfigure"])
+        return 0
+    return 1
+
+
+def cmd_appearance(action: str) -> int:
+    cur = get_appearance_status()
+    if action == "toggle":
+        target_dark = cur["mode"] != "dark"
+    elif action == "dark":
+        target_dark = True
+    elif action == "light":
+        target_dark = False
+    else:
+        return 2
+
+    scheme = "GanOSObsidian" if target_dark else "BreezeLight"
+    if shutil.which("plasma-apply-colorscheme"):
+        return run_cmd(["plasma-apply-colorscheme", scheme])[0]
+    if shutil.which("kwriteconfig6"):
+        return run_cmd(["kwriteconfig6", "--file", "kdeglobals", "--group", "General", "--key", "ColorScheme", scheme])[0]
+    return 1
+
+
+def cmd_power_profile(action: str) -> int:
+    if not shutil.which("powerprofilesctl"):
+        return 1
+    if action == "cycle":
+        st = get_battery_power_status()
+        profs = st["availableProfiles"]
+        try:
+            idx = (profs.index(st["profile"]) + 1) % len(profs)
+        except ValueError:
+            idx = 0
+        target = profs[idx]
+    elif action in ("power-saver", "balanced", "performance"):
+        target = action
+    else:
+        return 2
+    return run_cmd(["powerprofilesctl", "set", target])[0]
+
+
+def cmd_open_kcm(module: str) -> int:
+    allowed = {
+        "systemsettings": ["systemsettings"],
+        "network": ["kcmshell6", "kcm_networkmanagement"],
+        "bluetooth": ["kcmshell6", "kcm_bluetooth"],
+        "audio": ["kcmshell6", "kcm_pulseaudio"],
+        "display": ["kcmshell6", "kcm_kscreen"],
+        "power": ["kcmshell6", "kcm_powerdevilprofilesconfig"],
+        "nightlight": ["kcmshell6", "kcm_nightlight"],
+        "appearance": ["kcmshell6", "kcm_lookandfeel"],
+        "notifications": ["kcmshell6", "kcm_notifications"],
+    }
+    cmd = allowed.get(module)
+    if not cmd:
+        return 2
+    if not shutil.which(cmd[0]):
+        if shutil.which("systemsettings"):
+            cmd = ["systemsettings"]
+        else:
+            return 127
+    subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    return 0
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) < 2:
+        print("Usage: ganos-control-helper <status|wifi|bluetooth|volume|brightness|nightlight|appearance|power-profile|open-kcm> [args...]", file=sys.stderr)
+        return 2
+
+    cmd = argv[1]
+    if cmd == "status":
+        return cmd_status()
+    if cmd == "wifi" and len(argv) >= 3:
+        return cmd_wifi(argv[2])
+    if cmd == "bluetooth" and len(argv) >= 3:
+        return cmd_bluetooth(argv[2])
+    if cmd == "volume" and len(argv) >= 3:
+        return cmd_volume(argv[2], argv[3] if len(argv) >= 4 else None)
+    if cmd == "brightness" and len(argv) >= 3:
+        return cmd_brightness(argv[2])
+    if cmd == "nightlight":
+        return cmd_nightlight()
+    if cmd == "appearance" and len(argv) >= 3:
+        return cmd_appearance(argv[2])
+    if cmd == "power-profile" and len(argv) >= 3:
+        return cmd_power_profile(argv[2])
+    if cmd == "open-kcm" and len(argv) >= 3:
+        return cmd_open_kcm(argv[2])
+
+    print(f"Unknown command: {' '.join(argv[1:])}", file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv))

@@ -10,6 +10,7 @@ chmod 0755 \
     /usr/bin/add-ganos-desktop-icon \
     /usr/bin/calamares-install-ganos \
     /usr/bin/ganos-wallpaper \
+    /usr/libexec/ganos-control-helper \
     /usr/libexec/ganos-wallpaper-audio-daemon \
     /usr/libexec/ganos-oobe-app-installer \
     /usr/libexec/ganos-install-vscode-copilot-ext
@@ -20,9 +21,9 @@ rm -f /usr/share/applications/calamares-install-debian.desktop
 # Update KInfoCenter About Distro variant cleanly for User x64 vs User ARM64
 ARCH="$(dpkg --print-architecture 2>/dev/null || uname -m)"
 if [ "${ARCH}" = "arm64" ] || [ "${ARCH}" = "aarch64" ]; then
-    USER_VARIANT="User ARM64 (MCrganManOS — Alpha 3 Pre-Release)"
+    USER_VARIANT="User ARM64 (MCrganManOS — Beta)"
 else
-    USER_VARIANT="User x64 (MCrganManOS — Alpha 3 Pre-Release)"
+    USER_VARIANT="User x64 (MCrganManOS — Beta)"
 fi
 if [ -f /etc/xdg/kcm-about-distrorc ]; then
     sed -i "s|^Variant=.*|Variant=${USER_VARIANT}|" /etc/xdg/kcm-about-distrorc

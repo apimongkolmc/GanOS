@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# GanOS 27.0.0 Obsidian (MCrganManOS) — Alpha 3 Unified 7-Edition Build Orchestrator
+# GanOS 27.0.0 Obsidian (MCrganManOS) — Beta Unified 6-Edition Build Orchestrator
 # Supported editions (--edition):
-#   user-x64      (alias: user)   Debian 14 Forky, x86_64, KDE Plasma 6.7, Calamares + OOBE
-#   user-arm64                    Debian 14 Forky, ARM64, KDE Plasma 6.7, Vesktop (no Spotify)
+#   user-x64      (alias: user)   Debian 14 Forky, x86_64, KDE Plasma 6.7 + GanOS CONTROLLLSSS, Calamares + OOBE
+#   user-arm64                    Debian 14 Forky, ARM64, KDE Plasma 6.7 + GanOS CONTROLLLSSS, Vesktop (no Spotify)
 #   server-x64    (alias: server) Debian 14 Forky, x86_64, Headless default + Gan-Cinst
 #   server-arm64                  Debian 14 Forky, ARM64, Headless default + Gan-Cinst
 #   starter                       Debian 14 Forky, x86_64, Lightweight Xfce (zero bloat)
 #   legacy                        Debian 12 Bookworm, older x86 (i386/amd64), no OOBE
 #   raspberry-pi                  Debian 14 Forky, ARM64, raspi-firmware + gan-pi-inst (.img.zst)
-#   next                          Arch Linux, x86_64 only, Hyprland + Caelestia Shell + CLI installer
 #   all                           Build primary x86_64 editions cleanly
+# (Note: GanOS NEXT was discontinued prior to GanOS 27.0.0 Beta.)
 #
 # Compresses all release images with Zstandard (.zst) and generates SHA-256 checksums.
 
@@ -20,7 +20,7 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "${REPO_ROOT}"
 
-GANOS_VERSION="${GANOS_VERSION:-27.0.0-alpha3}"
+GANOS_VERSION="${GANOS_VERSION:-27.0.0-beta1}"
 GANOS_EDITION="${GANOS_EDITION:-user-x64}"
 GANOS_LEGACY_ARCH="${GANOS_LEGACY_ARCH:-i386}"
 OUT_DIR="${OUT_DIR:-${REPO_ROOT}/dist}"
@@ -51,7 +51,7 @@ case "${GANOS_EDITION}" in
 esac
 
 if [[ "${GANOS_EDITION}" == "all" ]]; then
-    for ed in user-x64 server-x64 starter legacy next; do
+    for ed in user-x64 server-x64 starter legacy; do
         EXTRA_FLAGS=()
         [[ "${USE_DOCKER}" == "1" ]] && EXTRA_FLAGS+=(--docker)
         [[ "${COMPRESS_ZST}" == "0" ]] && EXTRA_FLAGS+=(--no-zst)
@@ -61,10 +61,11 @@ if [[ "${GANOS_EDITION}" == "all" ]]; then
     exit 0
 fi
 
-# Delegate non-live-build specialized editions cleanly
+# Discontinued edition guard
 if [[ "${GANOS_EDITION}" == "next" ]]; then
-    exec env GANOS_VERSION="${GANOS_VERSION}" OUT_DIR="${OUT_DIR}" \
-        bash "${REPO_ROOT}/editions/next/build-next-iso.sh"
+    echo "[GanOS] Error: GanOS NEXT has been discontinued and is no longer built in GanOS 27.0.0 Beta." >&2
+    echo "Supported editions: user-x64, user-arm64, server-x64, server-arm64, starter, legacy, raspberry-pi, all" >&2
+    exit 2
 fi
 
 if [[ "${GANOS_EDITION}" == "raspberry-pi" ]]; then
@@ -126,7 +127,7 @@ case "${GANOS_EDITION}" in
         ;;
     *)
         echo "[GanOS] Error: invalid edition '${GANOS_EDITION}'." >&2
-        echo "Valid editions: user-x64, user-arm64, server-x64, server-arm64, starter, legacy, raspberry-pi, next, all" >&2
+        echo "Valid editions: user-x64, user-arm64, server-x64, server-arm64, starter, legacy, raspberry-pi, all" >&2
         exit 2
         ;;
 esac

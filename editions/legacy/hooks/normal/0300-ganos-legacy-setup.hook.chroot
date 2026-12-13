@@ -10,12 +10,12 @@ chmod 0755 /usr/bin/add-ganos-desktop-icon /usr/bin/calamares-install-ganos 2>/d
 rm -f /usr/share/applications/calamares-install-debian.desktop
 rm -f /etc/systemd/system/multi-user.target.wants/plasma-setup.service 2>/dev/null || true
 
-# Apply GanOS Obsidian Branded wallpaper cleanly for Xfce & LightDM
-if [ -f /usr/share/wallpapers/GanOS-Obsidian-Branded/contents/images/1920x1080.png ]; then
+# Apply GanOS Obsidian No-Branding wallpaper cleanly for Legacy Xfce & LightDM
+if [ -f /usr/share/wallpapers/GanOS-Obsidian-NoBranding/contents/images/1920x1080.png ]; then
     mkdir -p /usr/share/images/desktop-base /usr/share/backgrounds/xfce
-    ln -sf /usr/share/wallpapers/GanOS-Obsidian-Branded/contents/images/1920x1080.png /usr/share/backgrounds/xfce/xfce-shapes.svg 2>/dev/null || true
-    ln -sf /usr/share/wallpapers/GanOS-Obsidian-Branded/contents/images/1920x1080.png /usr/share/backgrounds/xfce/ganos-obsidian.png
-    ln -sf /usr/share/wallpapers/GanOS-Obsidian-Branded/contents/images/1920x1080.png /usr/share/images/desktop-base/default
+    ln -sf /usr/share/wallpapers/GanOS-Obsidian-NoBranding/contents/images/1920x1080.png /usr/share/backgrounds/xfce/xfce-shapes.svg 2>/dev/null || true
+    ln -sf /usr/share/wallpapers/GanOS-Obsidian-NoBranding/contents/images/1920x1080.png /usr/share/backgrounds/xfce/ganos-obsidian.png
+    ln -sf /usr/share/wallpapers/GanOS-Obsidian-NoBranding/contents/images/1920x1080.png /usr/share/images/desktop-base/default
 fi
 
 mkdir -p /etc/xdg/xfce4/panel

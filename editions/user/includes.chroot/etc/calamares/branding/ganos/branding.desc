@@ -11,9 +11,9 @@ windowPlacement: center
 strings:
     productName:         GanOS
     shortProductName:    GanOS
-    version:             27.0.0 Obsidian (Pre-Release)
+    version:             27.0.0 Obsidian (Beta)
     shortVersion:        27.0.0
-    versionedName:       GanOS 27.0.0 / GanOS Obsidian (Pre-Release) — Installer 2.0_gos27-00
+    versionedName:       GanOS 27.0.0 / GanOS Obsidian (Beta) — Installer 2.0_gos27-00
     shortVersionedName:  GanOS 27.0.0 Obsidian
     bootloaderEntryName: GanOS
     productUrl:          https://github.com/apimongkolmc/GanOS

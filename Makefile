@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# GanOS 27.0.0 Obsidian (MCrganManOS) — Alpha 3 Multi-Edition Makefile
+# GanOS 27.0.0 Obsidian (MCrganManOS) — Beta Multi-Edition Makefile
 
-.PHONY: all assets plasma-setup-deb user-x64 user-arm64 server-x64 server-arm64 starter legacy next raspberry-pi proot test test-qemu-uefi test-qemu-bios clean
+.PHONY: all assets plasma-setup-deb user-x64 user-arm64 server-x64 server-arm64 starter legacy raspberry-pi proot test test-qemu-uefi test-qemu-bios clean
 
-all: user-x64 server-x64 starter legacy next
+all: user-x64 server-x64 starter legacy
 
 assets:
 	python3 ./scripts/generate-all-assets.py
@@ -29,9 +29,6 @@ starter:
 
 legacy:
 	./build.sh --docker --edition legacy
-
-next:
-	./build.sh --edition next
 
 raspberry-pi:
 	./build.sh --docker --edition raspberry-pi

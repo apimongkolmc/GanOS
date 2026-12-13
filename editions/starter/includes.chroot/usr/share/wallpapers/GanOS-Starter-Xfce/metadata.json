@@ -1,0 +1,12 @@
+{
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "MCrganMan / GanOS Project"
+            }
+        ],
+        "Id": "GanOS-Starter-Xfce",
+        "License": "CC-BY-SA-4.0",
+        "Name": "GanOS Obsidian \u2014 Starter Edition (Xfce)"
+    }
+}

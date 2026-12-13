@@ -63,7 +63,7 @@ Presentation
                     }
 
                     Text {
-                        text: "MCrganManOS  •  Pre-Release  •  Installer 2.0_gos27-00"
+                        text: "MCrganManOS  •  Beta  •  Installer 2.0_gos27-00"
                         color: "#6D28D9"
                         font.family: "Inter"
                         font.pixelSize: 13
@@ -73,7 +73,7 @@ Presentation
                     }
 
                     Text {
-                        text: "Powered by Debian 14 Forky and KDE Plasma 6.7 with custom Obsidian wallpapers, GanOS Terminal (gterm + Pokémon UI), and dual GUI/CLI boot screens."
+                        text: "Powered by Debian 14 Forky and KDE Plasma 6.7 with GanOS CONTROLLLSSS top-edge quick panel, custom Obsidian wallpapers, GanOS Terminal (gterm + Pokémon UI), and dual GUI/CLI boot screens."
                         color: "#4C3776"
                         font.family: "Inter"
                         font.pixelSize: 14

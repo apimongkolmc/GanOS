@@ -1,0 +1,22 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Authors": [
+            {
+                "Email": "ganos@mcrganman.local",
+                "Name": "MCrganMan (GanOS Project)"
+            }
+        ],
+        "Category": "System Information",
+        "Description": "GanOS Quick Control, Settings, Playback Customization, and Events Panel",
+        "EnabledByDefault": true,
+        "Icon": "ganos-controlllsss",
+        "Id": "org.ganos.controlllsss",
+        "License": "GPL-3.0-or-later",
+        "Name": "GanOS CONTROLLLSSS",
+        "Version": "27.0.0-beta1",
+        "Website": "https://github.com/apimongkolmc/GanOS"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0",
+    "X-Plasma-NotificationArea": "false"
+}

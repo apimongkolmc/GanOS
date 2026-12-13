@@ -1,19 +1,19 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-name: Build GanOS 27.0.0 Obsidian — All 7 Editions & PRoot
+name: Build GanOS 27.0.0 Obsidian — Beta (6 Editions & PRoot)
 
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: "GanOS release version string (e.g. 27.0.0-alpha3)"
+        description: "GanOS release version string (e.g. 27.0.0-beta1)"
         required: false
-        default: "27.0.0-alpha3"
+        default: "27.0.0-beta1"
       edition:
-        description: "Edition to build: all, user-x64, user-arm64, server-x64, server-arm64, starter, legacy, next, raspberry-pi"
+        description: "Edition to build: all, user-x64, user-arm64, server-x64, server-arm64, starter, legacy, raspberry-pi"
         required: false
         default: "all"
       release_tag:
-        description: "Optional GitHub Release tag to upload assets to (e.g. 2027-00-alpha3)"
+        description: "Optional GitHub Release tag to upload assets to (e.g. 2027-00-beta1)"
         required: false
         default: ""
   push:
@@ -37,7 +37,7 @@ jobs:
       - name: Checkout GanOS
         uses: actions/checkout@v4
 
-      - name: Run GanOS Alpha 3 Automated Verification Suite
+      - name: Run GanOS Beta Automated Verification Suite
         run: |
           chmod +x scripts/test-suite.sh
           ./scripts/test-suite.sh
@@ -68,10 +68,6 @@ jobs:
             runner: ubuntu-latest
             ext: iso
             filename_suffix: legacy-i386.iso
-          - edition: next
-            runner: ubuntu-latest
-            ext: iso
-            filename_suffix: next-x86_64.iso
           - edition: server-arm64
             runner: ubuntu-24.04-arm
             ext: iso
@@ -129,7 +125,7 @@ jobs:
           elif [[ -n "${REL_TAG}" ]]; then
             VER="${REL_TAG}"
           else
-            VER="27.0.0-alpha3"
+            VER="27.0.0-beta1"
           fi
 
           echo "version=${VER}" >> "${GITHUB_OUTPUT}"
@@ -144,7 +140,7 @@ jobs:
           COMPRESS_ZST: "1"
           ZST_LEVEL: "9"
         run: |
-          chmod +x build.sh editions/next/build-next-iso.sh editions/raspberry-pi/build-rpi-image.sh
+          chmod +x build.sh editions/raspberry-pi/build-rpi-image.sh
           ./build.sh --docker --edition "${{ matrix.edition }}"
           sudo rm -rf work
           sudo chown -R "${USER}:${USER}" dist
@@ -218,7 +214,7 @@ jobs:
           elif [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
             VER="${GITHUB_REF#refs/tags/v}"
           else
-            VER="27.0.0-alpha3"
+            VER="27.0.0-beta1"
           fi
           chmod +x scripts/build-proot-rootfs.sh
           GANOS_VERSION="${VER}" ./scripts/build-proot-rootfs.sh --arch amd64

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# GanOS 27.0.0 Obsidian (Alpha 3) — Comprehensive Automated Verification Suite
-# Validates all 7 editions, official branding, launcher icons, Fastfetch/Neofetch ASCII,
-# Alpha 3 UEFI/BIOS Plymouth themes, Agnes Tachyon sound modes, exact disclaimer,
-# gterm, Gan-Cinst, Gan-Pi-Inst, Gan-NEXT-Inst, OOBE x64/ARM64 rules & CI YAML.
+# GanOS 27.0.0 Obsidian (Beta) — Comprehensive Automated Verification Suite
+# Validates all 6 active editions, official branding, launcher icons, Fastfetch/Neofetch ASCII,
+# UEFI/BIOS Plymouth themes, Agnes Tachyon sound modes, exact disclaimer,
+# gterm, Gan-Cinst, Gan-Pi-Inst, GanOS CONTROLLLSSS, OOBE x64/ARM64 rules & CI YAML.
 
 set -euo pipefail
 
@@ -45,7 +45,6 @@ for f in \
     editions/user/includes.chroot/usr/libexec/ganos-oobe-app-installer \
     editions/user/includes.chroot/usr/libexec/ganos-wallpaper-audio-daemon \
     editions/raspberry-pi/build-rpi-image.sh \
-    editions/next/build-next-iso.sh \
     proot/start-ganos-proot.sh \
     scripts/build-proot-rootfs.sh \
     scripts/test-qemu.sh \
@@ -59,8 +58,8 @@ for f in \
     config/includes.chroot/usr/libexec/ganos-term-welcome \
     editions/server/includes.chroot/usr/sbin/gan-cinst \
     editions/raspberry-pi/usr/sbin/gan-pi-inst \
-    editions/next/usr/sbin/gan-next-inst \
     editions/user/includes.chroot/usr/bin/ganos-wallpaper \
+    editions/user/includes.chroot/usr/libexec/ganos-control-helper \
     scripts/generate-all-assets.py \
     scripts/generate-alpha3-assets.py; do
     python3 -m py_compile "$f" || fail "Python compile failed: $f"
@@ -89,8 +88,9 @@ for yf in yaml_files:
 print(f"Validated {len(yaml_files)} YAML files")
 
 json_files = (
-    list(root.glob("editions/user/includes.chroot/usr/share/wallpapers/*/metadata.json"))
+    list(root.glob("editions/*/includes.chroot/usr/share/wallpapers/*/metadata.json"))
     + list(root.glob("editions/user/includes.chroot/usr/share/plasma/look-and-feel/*/metadata.json"))
+    + list(root.glob("editions/user/includes.chroot/usr/share/plasma/plasmoids/*/metadata.json"))
     + [root / "plasma-setup-modules/ganosapps/metadata.json"]
 )
 for jf in json_files:
@@ -152,7 +152,7 @@ grep -q "Welcome to GanOS 27.0.0 Obsidian" <<<"${OUT_NOPK}" || fail "Non-Pokemon
 ok "gterm user overrides, independent pokemonui/bettertmnal flags, and welcome render verified"
 
 echo ""
-echo "=== 5. All 7 Editions Installers Validation (Gan-Cinst, Gan-Pi-Inst, Gan-NEXT-Inst, Legacy, Starter) ==="
+echo "=== 5. Active Editions Installers Validation (Gan-Cinst, Gan-Pi-Inst, Legacy, Starter) ==="
 GANCINST="${REPO_ROOT}/editions/server/includes.chroot/usr/sbin/gan-cinst"
 OUT_LIST="$(python3 "${GANCINST}" --list-components)"
 grep -q "adguard-home" <<<"${OUT_LIST}" || fail "gan-cinst list components"
@@ -166,9 +166,11 @@ OUT_PI="$(python3 editions/raspberry-pi/usr/sbin/gan-pi-inst --dry-run --desktop
 grep -q "Headless Server Base" <<<"${OUT_PI}" || fail "gan-pi-inst headless default"
 grep -q "nodejs" <<<"${OUT_PI}" || fail "gan-pi-inst react->nodejs dep"
 
-OUT_NEXT="$(python3 editions/next/usr/sbin/gan-next-inst --dry-run --yes --disk /dev/vda --hostname ganos-next --username mcrganman --gpu amd)"
-grep -q "Hyprland + Caelestia Shell" <<<"${OUT_NEXT}" || fail "gan-next-inst dry-run"
-grep -q "vulkan-radeon" <<<"${OUT_NEXT}" || fail "gan-next-inst GPU driver selection"
+# Verify GanOS NEXT is discontinued cleanly
+[[ ! -d editions/next ]] || fail "editions/next should be removed (discontinued)"
+if bash build.sh --edition next >/dev/null 2>&1; then
+    fail "build.sh --edition next must fail with discontinuation message"
+fi
 
 # Legacy must NOT have plasma-setup OOBE and MUST configure users in Calamares
 grep -q '^  - users$' editions/legacy/includes.chroot/etc/calamares/settings.conf || fail "Legacy users step missing"
@@ -176,7 +178,7 @@ grep -q '^  - users$' editions/legacy/includes.chroot/etc/calamares/settings.con
 # Starter must have lean Xfce and NO OOBE
 grep -q 'xfce4-session' editions/starter/package-lists/ganos-starter.list.chroot || fail "Starter Xfce missing"
 ! grep -q 'ganos-oobe' editions/starter/includes.chroot/etc/calamares/settings.conf || fail "Starter must not run Plasma OOBE"
-ok "Server, Raspberry Pi, NEXT (Arch), Legacy (Debian 12), and Starter (Xfce) installers verified"
+ok "Server, Raspberry Pi, Legacy (Debian 12), Starter (Xfce) installers & NEXT discontinuation verified"
 
 echo ""
 echo "=== 6. GanOS Wallpaper, Animation Toggle & Agnes Tachyon Sound Modes ==="
@@ -219,7 +221,45 @@ grep -q 'Made with' editions/user/includes.chroot/etc/calamares/branding/ganos/s
 grep -q '^  - users$' editions/user/includes.chroot/etc/calamares/settings.conf || fail "Default Calamares users step preserved"
 grep -q 'Start GanOS - SAFE MODE' config/includes.chroot/etc/grub.d/09_ganos_menu || fail "GRUB Safe Mode entry"
 grep -q 'Boot into GanOS Recovery (Needs USB recovery drive)' config/includes.chroot/etc/grub.d/09_ganos_menu || fail "GRUB USB Recovery entry"
-ok "All GanOS 27.0.0 Obsidian Alpha 3 specification assertions passed"
+ok "All GanOS 27.0.0 Obsidian Beta specification assertions passed"
+
+echo ""
+echo "=== 9. GanOS CONTROLLLSSS Plasmoid, Control Helper, Starter Wallpaper & Beta Stage ==="
+PLASMOID_DIR="editions/user/includes.chroot/usr/share/plasma/plasmoids/org.ganos.controlllsss"
+[[ -f "${PLASMOID_DIR}/metadata.json" ]] || fail "Missing org.ganos.controlllsss metadata.json"
+for qml in main.qml QuickControlsGrid.qml QuickTile.qml PlaybackCard.qml EventsPanel.qml SettingsBar.qml; do
+    [[ -s "${PLASMOID_DIR}/contents/ui/${qml}" ]] || fail "Missing CONTROLLLSSS QML file: ${qml}"
+done
+[[ -s "editions/user/includes.chroot/usr/share/plasma/shells/org.kde.plasma.desktop/contents/updates/99-ganos-controlllsss.js" ]] || fail "Missing 99-ganos-controlllsss.js panel layout update script"
+[[ -s "config/includes.chroot/usr/share/icons/GanOS-Obsidian/scalable/apps/ganos-controlllsss.svg" ]] || fail "Missing ganos-controlllsss.svg"
+grep -q 'scalable/apps' config/includes.chroot/usr/share/icons/GanOS-Obsidian/index.theme || fail "scalable/apps missing in GanOS-Obsidian index.theme"
+grep -q 'qml6-module-org-kde-plasma-plasma5support' editions/user/package-lists/ganos-user-desktop.list.chroot || fail "qml6-module-org-kde-plasma-plasma5support missing in user package list"
+
+# Validate ganos-control-helper live status JSON schema and graceful unavailable-hardware handling
+CTRL_JSON="$(python3 editions/user/includes.chroot/usr/libexec/ganos-control-helper status)"
+python3 - "${CTRL_JSON}" <<'PY'
+import json, sys
+data = json.loads(sys.argv[1])
+required = ("wifi", "bluetooth", "volume", "brightness", "nightLight", "power", "appearance", "display")
+for key in required:
+    assert key in data, f"Missing key '{key}' in ganos-control-helper status"
+    assert isinstance(data[key], dict), f"Key '{key}' must be a dict"
+assert isinstance(data["wifi"].get("available"), bool)
+assert isinstance(data["bluetooth"].get("available"), bool)
+assert isinstance(data["volume"].get("available"), bool)
+assert isinstance(data["brightness"].get("available"), bool)
+assert isinstance(data["nightLight"].get("available"), bool)
+assert isinstance(data["power"].get("hasBattery"), bool)
+print("ganos-control-helper status JSON schema OK:", ", ".join(required))
+PY
+
+# Verify Starter Xfce dedicated wallpaper & Beta release stage strings
+[[ -s "editions/starter/includes.chroot/usr/share/wallpapers/GanOS-Starter-Xfce/contents/images/1920x1080.png" ]] || fail "Missing GanOS-Starter-Xfce wallpaper"
+grep -q 'GanOS-Starter-Xfce' editions/starter/hooks/normal/0300-ganos-starter-setup.hook.chroot || fail "Starter hook not using GanOS-Starter-Xfce"
+grep -q 'GanOS-Obsidian-NoBranding' editions/legacy/hooks/normal/0300-ganos-legacy-setup.hook.chroot || fail "Legacy hook should use GanOS-Obsidian-NoBranding"
+grep -q 'GANOS_RELEASE_STAGE="Beta"' config/hooks/normal/0100-ganos-branding.hook.chroot || fail "Branding hook not set to Beta"
+[[ -s "docs/GANOS_CONTROLLLSSS.md" ]] || fail "Missing docs/GANOS_CONTROLLLSSS.md"
+ok "GanOS CONTROLLLSSS plasmoid, control helper, Starter Xfce wallpaper & Beta stage verified"
 
 echo ""
 echo "ALL ${PASS} AUTOMATED VERIFICATION SUITES PASSED!"

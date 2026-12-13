@@ -1,6 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-or-later
-# GanOS 27.0.0 Obsidian (MCrganManOS) — Alpha 3 OS Identity, Edition Branding,
+# GanOS 27.0.0 Obsidian (MCrganManOS) — Beta OS Identity, Edition Branding,
 # Exact Disclaimer, Icon Cache, Neofetch Wiring & Legacy BIOS Splash Label Hook
 
 set -e
@@ -19,56 +19,56 @@ case "${EDITION}" in
         VARIANT_ID="user-x64"
         GANOS_BASE="Debian 14 Forky"
         DEB_CODENAME="forky"
-        BIOS_FOOTER="Alpha 3  |  KDE Desktop Edition (User x64)"
+        BIOS_FOOTER="Beta  |  KDE Desktop Edition (User x64)"
         ;;
     user-arm64)
         VARIANT_NAME="User ARM64"
         VARIANT_ID="user-arm64"
         GANOS_BASE="Debian 14 Forky"
         DEB_CODENAME="forky"
-        BIOS_FOOTER="Alpha 3  |  KDE Desktop Edition (User ARM64)"
+        BIOS_FOOTER="Beta  |  KDE Desktop Edition (User ARM64)"
         ;;
     server|server-x64)
         VARIANT_NAME="Server x64"
         VARIANT_ID="server-x64"
         GANOS_BASE="Debian 14 Forky"
         DEB_CODENAME="forky"
-        BIOS_FOOTER="Alpha 3  |  Server Edition (x64)"
+        BIOS_FOOTER="Beta  |  Server Edition (x64)"
         ;;
     server-arm64)
         VARIANT_NAME="Server ARM64"
         VARIANT_ID="server-arm64"
         GANOS_BASE="Debian 14 Forky"
         DEB_CODENAME="forky"
-        BIOS_FOOTER="Alpha 3  |  Server Edition (ARM64)"
+        BIOS_FOOTER="Beta  |  Server Edition (ARM64)"
         ;;
     starter)
         VARIANT_NAME="Starter"
         VARIANT_ID="starter"
         GANOS_BASE="Debian 14 Forky"
         DEB_CODENAME="forky"
-        BIOS_FOOTER="Alpha 3  |  Starter Edition (Xfce)"
+        BIOS_FOOTER="Beta  |  Starter Edition (Xfce)"
         ;;
     legacy)
         VARIANT_NAME="Legacy (${ARCH})"
         VARIANT_ID="legacy"
         GANOS_BASE="Debian 12 Bookworm"
         DEB_CODENAME="bookworm"
-        BIOS_FOOTER="Alpha 3  |  Legacy Edition (Debian 12)"
+        BIOS_FOOTER="Beta  |  Legacy Edition (Debian 12)"
         ;;
     raspberry-pi|rpi)
         VARIANT_NAME="Raspberry Pi"
         VARIANT_ID="raspberry-pi"
         GANOS_BASE="Debian 14 Forky"
         DEB_CODENAME="forky"
-        BIOS_FOOTER="Alpha 3  |  Raspberry Pi Edition"
+        BIOS_FOOTER="Beta  |  Raspberry Pi Edition"
         ;;
     *)
         VARIANT_NAME="${EDITION}"
         VARIANT_ID="${EDITION}"
         GANOS_BASE="Debian 14 Forky"
         DEB_CODENAME="forky"
-        BIOS_FOOTER="Alpha 3  |  GanOS 27.0.0 Obsidian"
+        BIOS_FOOTER="Beta  |  GanOS 27.0.0 Obsidian"
         ;;
 esac
 
@@ -76,14 +76,14 @@ mkdir -p /etc/ganos
 printf '%s\n' "${DISCLAIMER}" > /etc/ganos/disclaimer
 
 cat > /usr/lib/os-release <<EOF
-PRETTY_NAME="GanOS 27.0.0 Obsidian (${VARIANT_NAME} — Pre-Release)"
+PRETTY_NAME="GanOS 27.0.0 Obsidian (${VARIANT_NAME} — Beta)"
 NAME="GanOS"
 GANOS_FULL_NAME="MCrganManOS"
 VERSION_ID="27.0.0"
 VERSION="27.0.0 (Obsidian)"
 VERSION_CODENAME=obsidian
-GANOS_RELEASE_STAGE="Alpha 3"
-GANOS_STATUS="Pre-Release"
+GANOS_RELEASE_STAGE="Beta"
+GANOS_STATUS="Beta"
 GANOS_BASE="${GANOS_BASE}"
 DEBIAN_CODENAME=${DEB_CODENAME}
 VARIANT="${VARIANT_NAME}"
@@ -99,7 +99,7 @@ EOF
 ln -sf /usr/lib/os-release /etc/os-release
 
 cat > /etc/ganos-release <<EOF
-GanOS 27.0.0 Obsidian (MCrganManOS) — ${VARIANT_NAME} [Alpha 3 Pre-Release]
+GanOS 27.0.0 Obsidian (MCrganManOS) — ${VARIANT_NAME} [Beta]
 Base: ${GANOS_BASE}
 ${DISCLAIMER}
 EOF
@@ -108,15 +108,15 @@ cat > /etc/lsb-release <<EOF
 DISTRIB_ID=GanOS
 DISTRIB_RELEASE=27.0.0
 DISTRIB_CODENAME=obsidian
-DISTRIB_DESCRIPTION="GanOS 27.0.0 Obsidian (${VARIANT_NAME} — Pre-Release)"
+DISTRIB_DESCRIPTION="GanOS 27.0.0 Obsidian (${VARIANT_NAME} — Beta)"
 EOF
 
 cat > /etc/issue <<EOF
-GanOS 27.0.0 Obsidian — ${VARIANT_NAME} (Alpha 3 Pre-Release) \n \l
+GanOS 27.0.0 Obsidian — ${VARIANT_NAME} (Beta) \n \l
 ${DISCLAIMER}
 
 EOF
-printf "GanOS 27.0.0 Obsidian — %s (Alpha 3 Pre-Release)\n%s\n" "${VARIANT_NAME}" "${DISCLAIMER}" > /etc/issue.net
+printf "GanOS 27.0.0 Obsidian — %s (Beta)\n%s\n" "${VARIANT_NAME}" "${DISCLAIMER}" > /etc/issue.net
 : > /etc/motd
 
 # Wire Neofetch cleanly (keep Debian 12 APT neofetch if present; provide compatibility command on Forky)

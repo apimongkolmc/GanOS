@@ -7,12 +7,12 @@ set -e
 chmod 0755 /usr/bin/add-ganos-desktop-icon /usr/bin/calamares-install-ganos 2>/dev/null || true
 rm -f /usr/share/applications/calamares-install-debian.desktop
 
-# Replace stock Xfce default wallpaper with GanOS Obsidian Branded wallpaper cleanly
-if [ -f /usr/share/wallpapers/GanOS-Obsidian-Branded/contents/images/1920x1080.png ]; then
+# Apply official GanOS Starter Edition (Xfce) wallpaper cleanly
+if [ -f /usr/share/wallpapers/GanOS-Starter-Xfce/contents/images/1920x1080.png ]; then
     mkdir -p /usr/share/images/desktop-base /usr/share/backgrounds/xfce
-    ln -sf /usr/share/wallpapers/GanOS-Obsidian-Branded/contents/images/1920x1080.png /usr/share/backgrounds/xfce/xfce-shapes.svg 2>/dev/null || true
-    ln -sf /usr/share/wallpapers/GanOS-Obsidian-Branded/contents/images/1920x1080.png /usr/share/backgrounds/xfce/ganos-obsidian.png
-    ln -sf /usr/share/wallpapers/GanOS-Obsidian-Branded/contents/images/1920x1080.png /usr/share/images/desktop-base/default
+    ln -sf /usr/share/wallpapers/GanOS-Starter-Xfce/contents/images/1920x1080.png /usr/share/backgrounds/xfce/xfce-shapes.svg 2>/dev/null || true
+    ln -sf /usr/share/wallpapers/GanOS-Starter-Xfce/contents/images/1920x1080.png /usr/share/backgrounds/xfce/ganos-obsidian.png
+    ln -sf /usr/share/wallpapers/GanOS-Starter-Xfce/contents/images/1920x1080.png /usr/share/images/desktop-base/default
 fi
 
 # Configure Xfce Whisker Menu default icon to official GanOS circular logo
