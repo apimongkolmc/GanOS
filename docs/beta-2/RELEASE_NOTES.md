@@ -2,7 +2,7 @@
 
 > **Status:** Pre-Release (Beta 2)  
 > **Codename:** Obsidian  
-> **Base:** Debian 14 Forky • **Desktop:** KDE Plasma 6.7 • **Tag (pending approval):** `2027-00-beta2`
+> **Base:** Debian 14 Forky • **Desktop:** KDE Plasma 6.7 • **Tag:** `2027-00-beta2`
 >
 > *GanOS and Debian GNU/Linux comes with ABSOLUTELY NO WARRANTY, to the extent permitted by applicable law*
 
@@ -96,20 +96,26 @@ Every Beta 2 feature has been integrated into the live `user-x64` ISO, validated
 
 ## Download, Extraction & Verification Instructions
 
-> **Note:** Public release artifacts and `.iso.zst` upload links will be attached once this Beta 2 release is approved for publication.
+Because GitHub Releases enforces a 2 GiB per-asset upload limit, the Zstandard-compressed `user-x64` ISO (`3.10 GiB`) is distributed as two verified parts alongside `SHA256SUMS-beta2.txt`:
 
-### Local Build Artifact Verified in QEMU
-- **File:** `ganos-27.0.0-beta2-user-x64.iso` (`3.2 GiB`)
-- **SHA-256:** `ecc868bc217db6efa96df82f0ea89c71efbe21712651a67371b6bf631d3487d0`
+- `ganos-27.0.0-beta2-user-x64.iso.zst.part00` (`1.8 GiB`) — SHA-256: `6c38664893b8ddbbdfe5c1e5a07839af916e97d3a5965d967d51ddfad5fbab27`
+- `ganos-27.0.0-beta2-user-x64.iso.zst.part01` (`1.4 GiB`) — SHA-256: `4d5a1cb883fdf7ad837cccb67e9df6c2f6621f3b8af00e22b136afe381fa991b`
+- Reassembled `ganos-27.0.0-beta2-user-x64.iso.zst` (`3.10 GiB`) — SHA-256: `91993707a1236ba21b7dcb3f96046c9799fa3d5563dcddeeaefe3a80c21dbe36`
+- Extracted `ganos-27.0.0-beta2-user-x64.iso` (`3.15 GiB`) — SHA-256: `ecc868bc217db6efa96df82f0ea89c71efbe21712651a67371b6bf631d3487d0`
 
-### Extracting Compressed Releases (`.iso.zst`)
+### Reassembling, Extracting & Verifying
 ```bash
+# 1. Verify downloaded parts
+sha256sum --ignore-missing -c SHA256SUMS-beta2.txt
+
+# 2. Reassemble the Zstandard archive
+cat ganos-27.0.0-beta2-user-x64.iso.zst.part00 ganos-27.0.0-beta2-user-x64.iso.zst.part01 > ganos-27.0.0-beta2-user-x64.iso.zst
+
+# 3. Extract the ISO
 zstd -d ganos-27.0.0-beta2-user-x64.iso.zst
-```
 
-### Verifying SHA-256 Checksum
-```bash
-sha256sum -c ganos-27.0.0-beta2-user-x64.iso.sha256
+# 4. Verify the final ISO checksum
+sha256sum --ignore-missing -c SHA256SUMS-beta2.txt
 ```
 
 ### Installing or Upgrading
